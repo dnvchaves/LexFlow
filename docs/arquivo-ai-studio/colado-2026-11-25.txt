@@ -1,0 +1,709 @@
+# PROMPT DE IMPLEMENTAÇÃO — LEXFLOW 4.1.50.8
+## Correções de segurança, integridade, concorrência e retirada da busca automática de processos do PJe
+
+Implemente a versão **4.1.50.8 do LexFlow**, tomando como base o código-fonte atualmente existente no ambiente de desenvolvimento.
+
+Esta etapa tem dois objetivos principais:
+
+1. Corrigir os problemas identificados no Relatório de Auditoria Independente de Segurança e Integridade da versão 4.1.50.7.
+2. Retirar do sistema a funcionalidade de busca automática de processos judiciais no PJe.
+
+A implementação deverá ser estritamente controlada, preservando as funcionalidades já aprovadas e o padrão visual atual do sistema.
+
+---
+
+# 1. REGRAS OBRIGATÓRIAS DE EXECUÇÃO
+
+Antes de iniciar:
+
+1. Examine a estrutura atual do projeto e identifique os arquivos, serviços, componentes, rotas, tipos e testes envolvidos.
+2. Leia integralmente o relatório de auditoria da versão 4.1.50.7, disponibilizado no contexto desta etapa.
+3. Identifique a implementação efetivamente existente, sem presumir que todos os itens do relatório anterior continuam iguais.
+4. Faça um planejamento interno das alterações necessárias.
+5. Implemente somente o que estiver relacionado ao escopo desta versão.
+
+### Restrições absolutas
+
+- Não modificar o layout, identidade visual, cores, tipografia, espaçamentos, componentes visuais ou navegação geral do sistema, exceto quando uma alteração funcional exigir ajuste pontual.
+- Não realizar reformulação visual.
+- Não substituir tecnologias ou bibliotecas.
+- Não alterar a arquitetura geral sem necessidade técnica comprovada.
+- Não excluir funcionalidades que não estejam expressamente abrangidas pelo escopo.
+- Não remover dados existentes.
+- Não limpar localStorage, Firestore ou qualquer outra base de dados.
+- Não executar migração de dados.
+- Não modificar registros reais.
+- Não alterar regras de segurança do Firebase sem necessidade diretamente relacionada às correções e sem apresentar a justificativa técnica.
+- Não executar operações remotas no Firebase, Firestore, Firebase Auth ou Netlify.
+- Não realizar deploy.
+- Não executar commit, push, merge ou qualquer outra operação no Git.
+- Não alterar variáveis de ambiente ou credenciais.
+- Não expor chaves, tokens, credenciais ou informações sensíveis.
+- Não criar usuários, contas ou permissões administrativas.
+- Não alterar o mecanismo de autenticação Google ou as regras de autorização do proprietário.
+
+**A implementação deve ocorrer exclusivamente no código-fonte e nos testes locais.**
+
+Se alguma correção exigir uma alteração incompatível com essas restrições, interrompa aquele ponto, documente a necessidade e apresente a justificativa, sem executar a operação.
+
+---
+
+# 2. ACH-507-01 — CORREÇÃO CRÍTICA DA REVOGAÇÃO DE ACESSO AO PORTAL DO CLIENTE
+
+**Prioridade máxima.**
+
+Arquivo principal: `src/services/portalService.ts`.
+
+Arquivos relacionados:
+- `src/App.tsx`
+- `src/types.ts`
+- `netlify/functions/portalCore.ts`
+- `netlify/functions/portal.ts`
+- `netlify/functions/portalFirestore.ts`
+- componentes relacionados à administração do Portal do Cliente.
+
+## 2.1. Problema identificado
+
+A auditoria demonstrou que `updateProcessWithConfidentialRevocationAsync` utiliza exclusivamente o array `portalLinks` recebido do estado React.
+
+Isso permite que uma sessão com informações desatualizadas considere inexistentes links que continuam ativos no Firestore.
+
+Foi reproduzido o seguinte cenário:
+
+- Processo com `confidential: true`.
+- `portalAuthorizationVersion: 1`.
+- `portalRevocationPending: true`.
+- Link ativo no banco com `authorizationVersion: 1`.
+- Estado React desatualizado, contendo `portalLinks: []`.
+
+Ao editar o processo, a aplicação removeu indevidamente `portalRevocationPending`, sem incrementar a versão de autorização. Posteriormente, ao retirar o sigilo, o link voltou a responder HTTP 200.
+
+Essa situação não pode ocorrer.
+
+## 2.2. Correção obrigatória
+
+Reestruture a lógica de revogação para que a decisão sobre a existência de links ativos e pendentes não dependa exclusivamente do estado React.
+
+A aplicação deverá:
+
+1. Consultar a fonte persistente de dados para identificar os links associados ao processo.
+2. Verificar todos os links vinculados ao respectivo `processId`.
+3. Identificar links ativos, links revogados, links com versões antigas e links sem versão de autorização.
+4. Considerar estados incompletos, falhas de leitura e inconsistências como situações de bloqueio.
+5. Nunca concluir que não existem links pendentes apenas porque o array recebido pela interface está vazio.
+6. Nunca limpar `portalRevocationPending` sem comprovação persistente de que a revogação foi concluída.
+7. Nunca reduzir ou reiniciar `portalAuthorizationVersion`.
+8. Garantir que falhas parciais não permitam a reativação de links antigos.
+
+### Regra de segurança
+
+A revogação deverá seguir o princípio *fail-closed*:
+
+- Se não for possível verificar o estado dos links, bloquear a liberação do processo.
+- Se houver dúvida sobre a conclusão da revogação, manter o bloqueio.
+- Se ocorrer falha parcial, preservar o estado pendente.
+- Somente liberar o processo após confirmação da conclusão integral da revogação.
+
+## 2.3. Versionamento monotônico
+
+Preserve e fortaleça os campos:
+
+- `portalAuthorizationVersion`
+- `portalRevocationPending`
+- `authorizationVersion`
+- `revokedByAuthorizationVersion`
+
+A versão de autorização deverá ser monotônica.
+
+A cada evento de revogação que invalide autorizações anteriores, a versão deverá avançar de forma segura.
+
+Um link somente poderá ser aceito se sua autorização estiver compatível com a versão atual do processo e se não houver sigilo ou revogação pendente.
+
+Links antigos, sem versão ou inconsistentes deverão ser tratados como inválidos, nunca como autorizados por padrão.
+
+## 2.4. Bloqueio da geração de novos links
+
+Corrija `handleGeneratePortalLink`, em `src/App.tsx`.
+
+A geração de novos links deverá ser bloqueada quando:
+
+- O processo estiver marcado como sigiloso.
+- `portalRevocationPending === true`.
+- Houver atualização de sigilo em andamento.
+- Não for possível confirmar o estado persistido da autorização.
+- Existir inconsistência entre a versão do processo e a versão dos links.
+
+A função deverá verificar `isConfidentialProcessUpdateInFlight(processId)` e o estado persistido do processo.
+
+Não utilizar somente a closure React para decidir se a geração é permitida.
+
+A geração de links deverá ocorrer somente depois da confirmação de que o processo está autorizado e sem pendências de revogação.
+
+## 2.5. Concorrência e múltiplas sessões
+
+As travas locais existentes deverão ser preservadas, mas não deverão ser consideradas suficientes para garantir integridade entre abas ou operadores diferentes.
+
+Analise a necessidade de controle otimista de versão, transações ou mecanismos equivalentes no acesso ao Firestore.
+
+Se a implementação atual não oferecer garantia de concorrência entre sessões, não simule uma proteção inexistente.
+
+Implemente a solução segura que seja compatível com a arquitetura atual. Caso seja necessária uma alteração remota ou uma mudança de infraestrutura, documente-a para uma etapa posterior, sem executá-la.
+
+## 2.6. Critérios de aceite
+
+Criar testes que comprovem:
+
+- Processo sigiloso com lista React vazia e link ativo no banco.
+- Processo com revogação pendente e tentativa de retirada do sigilo.
+- Falha na consulta dos links.
+- Falha parcial durante a revogação.
+- Tentativa de geração de link durante a revogação.
+- Tentativa de geração de link em processo sigiloso.
+- Link com versão antiga.
+- Link sem versão de autorização.
+- Duas sessões tentando alterar simultaneamente o estado de autorização.
+- Impossibilidade de reativar link anteriormente revogado.
+
+Em todos os cenários de incerteza, o acesso deverá permanecer bloqueado.
+
+---
+
+# 3. ACH-507-02 — GARANTIR IMUTABILIDADE DOS REGISTROS audit_logs
+
+**Prioridade máxima.**
+
+Arquivo principal:
+
+`src/services/persistence/LocalStorageAdapter.ts`
+
+## 3.1. Problema identificado
+
+A auditoria comprovou que as seguintes operações conseguem sobrescrever registros existentes em `audit_logs`:
+
+- `createDocAsync`
+- `setDocAsync`
+- `commitBatchAsync`, quando utilizada operação `create`.
+
+Isso viola a característica append-only da trilha de auditoria.
+
+## 3.2. Correção obrigatória
+
+Implemente proteção centralizada para impedir a alteração de registros existentes em `audit_logs`.
+
+Regras:
+
+1. Não permitir sobrescrita de registro de auditoria com o mesmo `docId`.
+2. Não permitir atualização de registro de auditoria por `setDocAsync`.
+3. Não permitir que operações em lote sobrescrevam registros de auditoria existentes.
+4. Não permitir exclusão de registros de auditoria.
+5. Não permitir alteração indireta por métodos auxiliares.
+6. Preservar a criação de novos registros com identificadores ainda inexistentes.
+
+A proteção deverá estar no nível do adaptador, e não apenas nos componentes da interface.
+
+As tentativas de alteração deverão gerar erros explícitos e previsíveis.
+
+Não apagar nem modificar registros já existentes.
+
+## 3.3. Testes obrigatórios
+
+Criar testes específicos para:
+
+- Criação de novo registro.
+- Tentativa de criar registro com ID já existente.
+- Tentativa de atualização via `setDocAsync`.
+- Tentativa de sobrescrita via `commitBatchAsync`.
+- Tentativa de exclusão.
+- Tentativa de alteração por métodos auxiliares.
+- Confirmação de que o conteúdo original permanece intacto após cada tentativa.
+
+A proteção deverá apresentar comportamento equivalente ao contrato de imutabilidade já adotado pelo `FirestoreAdapter` e pelas regras de segurança correspondentes.
+
+---
+
+# 4. ACH-507-03 — CANONIZAÇÃO DE ENDEREÇOS IPv6
+
+Arquivo principal:
+
+`netlify/functions/portalCore.ts`
+
+## 4.1. Problema identificado
+
+A auditoria identificou que diferentes representações do mesmo endereço IPv6 geram hashes distintos e podem não corresponder à mesma entrada da allowlist.
+
+## 4.2. Correção obrigatória
+
+Implementar normalização consistente de endereços IP antes de:
+
+- Gerar hashes de identificação.
+- Aplicar rate limiting.
+- Comparar endereços com `PORTAL_TRUSTED_PROXY_IPS`.
+- Processar endereços recebidos por `X-Forwarded-For`.
+
+A normalização IPv6 deverá contemplar:
+
+- Letras minúsculas.
+- Compressão canônica dos blocos de zeros.
+- Representações expandidas e comprimidas.
+- Endereços IPv4-mapped IPv6.
+- Validação de endereços inválidos.
+
+Utilizar biblioteca ou mecanismo confiável, evitando implementar uma normalização incompleta.
+
+## 4.3. Testes obrigatórios
+
+Comprovar que representações equivalentes de um mesmo IPv6 produzem a mesma identificação e são reconhecidas corretamente pela allowlist.
+
+---
+
+# 5. ACH-507-04 — CONTROLE DE DUPLO CLIQUE E CONCORRÊNCIA NAS AÇÕES
+
+Arquivos relacionados:
+
+- `src/components/ConfirmModal.tsx`
+- `src/components/Processes.tsx`
+- `src/components/CaseFolderView.tsx`
+
+## 5.1. ConfirmModal
+
+A auditoria reproduziu duas chamadas consecutivas de `onDeleteProcess` após dois cliques rápidos no botão de confirmação.
+
+Corrigir o componente para:
+
+1. Utilizar trava síncrona contra submissões duplicadas.
+2. Controlar estado de processamento.
+3. Desabilitar o botão de confirmação durante a execução.
+4. Impedir nova chamada enquanto a Promise anterior não for concluída.
+5. Tratar erros sem deixar o modal permanentemente bloqueado.
+6. Liberar a trava corretamente após a conclusão ou falha.
+
+A proteção deverá ser feita de maneira que dois eventos ocorridos praticamente ao mesmo tempo não consigam iniciar duas operações.
+
+## 5.2. Processos e documentos
+
+Corrigir também:
+
+- `handleAddDocument`.
+- Botão de anexar documentos.
+- Ações rápidas de atualização na pasta do processo.
+- `handleToggleNextActionComplete`.
+- `handleDeleteNote`.
+- `handleToggleProcessLink`.
+
+Utilizar travas síncronas ou mecanismos equivalentes, conforme o contexto de cada componente.
+
+Não permitir duplicidade de operações por duplo clique.
+
+Preservar os comportamentos existentes e os estados visuais atuais, realizando somente os ajustes necessários para indicar processamento e desabilitar ações.
+
+## 5.3. Testes obrigatórios
+
+Reproduzir os cenários de clique duplo e comprovar que cada operação é executada somente uma vez.
+
+---
+
+# 6. ACH-507-05 — ORDEM DO MIDDLEWARE DE ERROS DO EXPRESS
+
+Arquivo principal:
+
+`server.ts`
+
+## 6.1. Problema identificado
+
+O middleware de tratamento de erros JSON é registrado antes de determinadas rotas e middlewares montados posteriormente em `startServer()`.
+
+Isso permite que erros originados nesses componentes escapem do tratamento padronizado.
+
+## 6.2. Correção obrigatória
+
+Reorganizar a inicialização do Express para que o middleware de tratamento de erros seja registrado depois das rotas, middlewares estáticos e middlewares do Vite.
+
+Preservar a compatibilidade com o ambiente de testes.
+
+Garantir respostas JSON apropriadas para erros das rotas de API.
+
+Não expor:
+
+- Stack traces.
+- Caminhos internos.
+- Credenciais.
+- Dados sensíveis.
+- Informações de infraestrutura.
+
+Não modificar o comportamento normal das rotas existentes.
+
+## 6.3. Testes obrigatórios
+
+Testar erros originados:
+
+- Nas rotas da API.
+- Nos middlewares do Vite.
+- Nos arquivos estáticos.
+- Em rotas inexistentes.
+- Em parâmetros malformados.
+
+---
+
+# 7. ACH-507-06 — RATE LIMITING E IP NÃO IDENTIFICADO
+
+Arquivo principal:
+
+`netlify/functions/portalCore.ts`
+
+## 7.1. Problema identificado
+
+Quando o IP não é identificado, todas as requisições utilizam o mesmo bucket `unknown`.
+
+Isso permite que um usuário provoque bloqueio de outros usuários legítimos.
+
+## 7.2. Correção obrigatória
+
+Revisar o mecanismo de rate limiting para evitar que todas as requisições sem IP identificado compartilhem indiscriminadamente uma única chave global.
+
+A solução deverá:
+
+1. Preservar proteção contra abuso.
+2. Evitar bloqueio cruzado entre clientes legítimos.
+3. Não confiar em cabeçalhos fornecidos livremente pelo usuário.
+4. Não utilizar dados pessoais sensíveis como identificadores de rate limiting.
+5. Não enfraquecer a proteção contra ataques.
+6. Tratar a ausência de IP como condição operacional relevante.
+
+Se não houver uma identificação confiável, adotar uma política segura de limitação ou rejeição, sem criar uma falsa sensação de isolamento entre usuários.
+
+Documentar a estratégia adotada.
+
+## 7.3. Testes obrigatórios
+
+Comprovar que requisições sem IP identificado não permitem que uma origem bloqueie indiscriminadamente todas as demais.
+
+---
+
+# 8. ACH-507-07 — CONSISTÊNCIA DA WRITEQUEUE NO LOCALSTORAGE
+
+Arquivo principal:
+
+`src/services/persistence/LocalStorageAdapter.ts`
+
+Arquivos relacionados:
+
+- `src/services/db.ts`
+- `src/services/dataBackupService.ts`
+
+## 8.1. Problema identificado
+
+A auditoria identificou que leituras assíncronas e gravações síncronas podem contornar a `writeQueue`.
+
+Isso permite:
+
+- Leituras desatualizadas durante gravações pendentes.
+- Perda de atualizações por gravações baseadas em snapshots antigos.
+
+## 8.2. Correção obrigatória
+
+Revisar a coordenação entre:
+
+- `getAsync`
+- `getDocAsync`
+- `getCollectionAsync`
+- `set`
+- `setStoredEntity`
+- `createDocAsync`
+- `setDocAsync`
+- `commitBatchAsync`
+
+Garantir que operações concorrentes respeitem uma ordem consistente.
+
+As leituras que dependem de gravações pendentes deverão observar o estado após a conclusão das operações anteriores, quando a semântica do método exigir leitura consistente.
+
+As gravações síncronas legadas não poderão sobrescrever silenciosamente alterações assíncronas mais recentes.
+
+Avaliar a eliminação gradual dos caminhos síncronos que gravam diretamente em coleções de domínio, preservando compatibilidade com as funcionalidades existentes.
+
+Não introduzir bloqueios que causem deadlocks ou filas permanentemente pendentes.
+
+## 8.3. Rollback e recuperação
+
+Preservar o mecanismo de rollback compensatório já implementado.
+
+Não afirmar que o LocalStorage oferece garantias ACID.
+
+Em caso de falha durante uma operação:
+
+- Preservar o máximo possível do estado anterior.
+- Informar claramente quando a reversão não for integral.
+- Não apresentar uma operação como concluída quando houve falha parcial.
+- Permitir recuperação controlada.
+
+## 8.4. Testes obrigatórios
+
+Reproduzir os cenários:
+
+- Leitura durante gravação pendente.
+- Leitura após conclusão da gravação.
+- Gravação síncrona concorrente com gravação assíncrona.
+- Duas gravações concorrentes sobre a mesma coleção.
+- Falha durante lote.
+- Falha durante rollback.
+- Verificação de ausência de perda silenciosa de registros.
+
+---
+
+# 9. RETIRADA DA BUSCA AUTOMÁTICA DE PROCESSOS DO PJe
+
+**Esta é uma alteração funcional expressamente solicitada.**
+
+O LexFlow não deverá mais realizar buscas automáticas de processos judiciais diretamente no PJe.
+
+A funcionalidade de consulta automática deverá ser removida de forma consistente, sem deixar chamadas residuais, agendamentos, gatilhos ou tentativas de conexão.
+
+## 9.1. Levantamento inicial
+
+Antes de remover qualquer código, identifique todos os pontos relacionados à integração PJe, incluindo:
+
+- `PJeIntegration.tsx`.
+- Serviços de integração.
+- Hooks.
+- Funções de consulta.
+- Rotas de API.
+- Chamadas HTTP.
+- Rotinas automáticas.
+- Agendamentos.
+- Atualizações automáticas de processos.
+- Sincronizações em segundo plano.
+- Botões e ações de busca automática.
+- Indicadores de sincronização.
+- Estados e configurações específicos da busca automática.
+
+Identifique também possíveis dependências entre a busca automática e outras funcionalidades do sistema.
+
+## 9.2. Funcionalidade a ser removida
+
+Remover a funcionalidade de:
+
+1. Consultar automaticamente processos no PJe.
+2. Pesquisar processos em segundo plano.
+3. Sincronizar automaticamente andamentos ou movimentações obtidos do PJe.
+4. Executar consultas periódicas ou agendadas ao PJe.
+5. Realizar consultas automáticas após login, abertura de processo ou carregamento da aplicação.
+6. Executar tentativas automáticas de conexão ou atualização.
+7. Utilizar mecanismos de busca automática para preencher ou atualizar informações dos processos.
+
+Nenhuma rotina deverá continuar realizando consultas automáticas ao PJe após esta versão.
+
+## 9.3. O que deve ser preservado
+
+Não excluir indiscriminadamente funcionalidades jurídicas que não dependam da busca automática do PJe.
+
+Preservar, quando tecnicamente independentes:
+
+- Cadastro manual de processos.
+- Edição manual dos dados processuais.
+- Cadastro manual de andamentos.
+- Inclusão de documentos.
+- Organização da pasta do processo.
+- Histórico e registros de auditoria.
+- Portal do Cliente.
+- Demais integrações independentes que não realizem busca automática no PJe.
+
+Não remover a integração DataJud apenas por sua relação com consultas processuais. Ela deverá ser analisada separadamente e preservada se não integrar o mecanismo de busca automática do PJe.
+
+Não excluir dados processuais já cadastrados ou informações obtidas anteriormente.
+
+Não apagar configurações, registros ou documentos existentes sem autorização expressa.
+
+## 9.4. Interface
+
+Remover da interface somente os controles que tenham como finalidade exclusiva executar a busca automática no PJe.
+
+Não redesenhar a tela.
+
+Não modificar a estrutura visual geral do módulo de processos.
+
+Se houver uma seção dedicada exclusivamente à sincronização automática do PJe, retirar essa funcionalidade de maneira limpa, sem deixar botões inoperantes, mensagens de erro ou elementos sem finalidade.
+
+Não apresentar a busca automática como funcionalidade disponível.
+
+## 9.5. Código e dependências
+
+Depois da retirada:
+
+- Remover chamadas e rotas exclusivas da busca automática.
+- Remover serviços exclusivos dessa funcionalidade, quando não utilizados por outras partes.
+- Remover agendamentos e gatilhos relacionados.
+- Eliminar referências obsoletas.
+- Remover dependências que tenham se tornado desnecessárias, somente após verificar que não são utilizadas em outros módulos.
+- Preservar integrações independentes.
+- Não deixar código morto que possa continuar executando consultas.
+
+Se `PJeIntegration.tsx` contiver funcionalidades independentes, separar as responsabilidades antes de excluir qualquer componente ou serviço.
+
+## 9.6. Testes obrigatórios
+
+Comprovar que:
+
+1. A abertura do sistema não realiza consultas automáticas ao PJe.
+2. O login não dispara consultas ao PJe.
+3. A abertura de um processo não dispara consultas ao PJe.
+4. Não existem rotinas periódicas de busca.
+5. Não existem chamadas residuais aos endpoints exclusivos da busca automática.
+6. O cadastro manual de processos continua funcionando.
+7. A edição manual de processos continua funcionando.
+8. O cadastro manual de andamentos continua funcionando.
+9. O módulo de documentos continua funcionando.
+10. O Portal do Cliente continua funcionando.
+11. A integração DataJud, se independente, continua funcionando normalmente.
+
+A ausência de chamadas automáticas deverá ser demonstrada por testes e inspeção do código.
+
+---
+
+# 10. PRESERVAÇÃO DO PORTAL DO CLIENTE
+
+A retirada da busca automática do PJe não poderá comprometer o Portal do Cliente.
+
+Preservar integralmente:
+
+- A geração de links de acesso.
+- A validação dos tokens.
+- A consulta pública dos dados autorizados.
+- A separação entre clientes.
+- A proteção contra enumeração.
+- O rate limiting.
+- A sanitização dos dados públicos.
+- A regra de exibição exclusiva de andamentos com `visibleToClient === true`.
+- A restrição de acesso a processos sigilosos.
+- A revogação de links.
+- A política de não exposição de dados pessoais, financeiros e informações internas.
+
+O portal deverá continuar exibindo somente informações expressamente autorizadas.
+
+Não permitir que a remoção do PJe altere o mecanismo de autorização do Portal do Cliente.
+
+---
+
+# 11. TESTES, VALIDAÇÃO E REGRESSÃO
+
+Após implementar, executar os testes locais disponíveis e criar testes adicionais para todos os cenários novos.
+
+Priorizar:
+
+1. Revogação permanente de links.
+2. Bloqueio de acesso após ativação do sigilo.
+3. Impossibilidade de reativação de links antigos.
+4. Imutabilidade de `audit_logs`.
+5. Concorrência e duplo clique.
+6. Canonização IPv6.
+7. Rate limiting.
+8. Middleware de erros Express.
+9. Consistência da writeQueue.
+10. Ausência de buscas automáticas no PJe.
+11. Preservação das funcionalidades manuais.
+12. Preservação do Portal do Cliente.
+13. Preservação das integrações independentes.
+
+Executar, quando disponíveis:
+
+- `npm run lint`
+- Suítes de testes existentes.
+- Novas suítes específicas da versão.
+- `npm run build`, se disponível e sem executar operações remotas.
+
+Não considerar testes unitários com mocks como comprovação de funcionamento real do Firebase ou Netlify.
+
+Não executar testes que modifiquem dados reais ou ambientes remotos.
+
+---
+
+# 12. CRITÉRIOS DE ACEITE DA VERSÃO 4.1.50.8
+
+A versão somente poderá ser considerada concluída se:
+
+- ACH-507-01 estiver corrigido e coberto por testes adversariais.
+- ACH-507-02 estiver corrigido e coberto por testes adversariais.
+- ACH-507-03 a ACH-507-07 tiverem sido tratados ou suas limitações justificadas tecnicamente.
+- A busca automática de processos do PJe estiver efetivamente removida.
+- Não existirem chamadas automáticas residuais ao PJe.
+- O cadastro e a gestão manual de processos continuarem funcionando.
+- O Portal do Cliente continuar funcionando.
+- As integrações independentes preservadas continuarem funcionando.
+- Não houver regressões nas funcionalidades existentes.
+- Os testes e a compilação local forem aprovados.
+
+Não classificar a versão como aprovada se algum dos dois achados de alta severidade permanecer sem correção.
+
+---
+
+# 13. RELATÓRIO FINAL OBRIGATÓRIO
+
+Ao concluir, apresentar relatório técnico contendo:
+
+### A. Resumo executivo
+- O que foi implementado.
+- Principais correções.
+- Resultado geral.
+
+### B. Correções de segurança
+Para cada achado ACH-507-01 a ACH-507-07:
+- Problema original.
+- Arquivos modificados.
+- Solução implementada.
+- Testes realizados.
+- Resultado.
+
+### C. Retirada do PJe
+- Componentes removidos ou alterados.
+- Serviços e chamadas eliminados.
+- Rotinas automáticas removidas.
+- Funcionalidades preservadas.
+- Testes que comprovam a ausência de busca automática.
+- Confirmação de que o DataJud não foi removido, caso seja independente.
+
+### D. Testes e compilação
+- Comandos executados.
+- Quantidade de testes aprovados.
+- Quantidade de testes reprovados.
+- Erros encontrados.
+- Resultado da compilação.
+
+### E. Arquivos modificados
+Relacionar todos os arquivos criados, alterados ou removidos e justificar cada alteração.
+
+### F. Pendências
+Informar tudo que não pôde ser corrigido ou validado.
+
+### G. Limitações
+Diferenciar expressamente:
+- Testes locais.
+- Testes com mocks.
+- Testes em emulador.
+- Testes em ambiente real.
+
+Não declarar que Firebase, Firestore, Netlify ou qualquer serviço externo foi validado se não houve conexão real.
+
+### H. Veredito
+Classificar a versão como uma das opções:
+
+- **APROVADA PARA NOVA AUDITORIA**
+- **APROVADA COM RESSALVAS**
+- **NÃO APROVADA**
+
+A aprovação para nova auditoria não significa autorização para produção ou homologação.
+
+---
+
+# 14. ORIENTAÇÃO FINAL
+
+Trabalhe com foco em segurança, integridade dos dados e previsibilidade.
+
+Não faça alterações cosméticas.
+
+Não aproveite esta versão para implementar funcionalidades novas.
+
+Não modifique o desenho atual do LexFlow.
+
+Não remova funcionalidades além da busca automática de processos do PJe e de seus componentes exclusivamente dependentes.
+
+A prioridade absoluta é corrigir as falhas de segurança identificadas na auditoria 4.1.50.7, garantir a integridade da trilha de auditoria e retirar definitivamente as consultas automáticas ao PJe.
+
+**Ao terminar, apresente o relatório completo e aguarde autorização antes de qualquer operação externa, deploy ou alteração de dados reais.**

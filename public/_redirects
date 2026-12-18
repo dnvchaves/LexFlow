@@ -1,0 +1,13 @@
+# ==============================================================================
+# LEXFLOW — REGRAS DE REDIRECIONAMENTO NETLIFY (ETAPA 4.1.50)
+# ==============================================================================
+
+# 1. Endpoint serverless do Portal do Cliente (precede a regra genérica /api/* -> 404)
+/api/portal/*  /.netlify/functions/portal/:splat  200!
+/api/portal    /.netlify/functions/portal         200!
+
+# 2. Demais rotas de API não devem ser interceptadas pelo fallback da SPA
+/api/*  /404.html  404!
+
+# 3. Redirecionamento SPA para rotas do frontend React / Vite
+/*      /index.html 200

@@ -1,0 +1,785 @@
+# ETAPA 4.1.50.1 — AUDITORIA INDEPENDENTE DE SEGURANÇA, INTEGRIDADE E CONFIABILIDADE DO PORTAL SERVERLESS
+
+## 1. CONTEXTO
+
+O LexFlow está sendo desenvolvido no Google AI Studio, utilizando React, TypeScript, Vite, Firebase Authentication, Cloud Firestore e hospedagem frontend na Netlify.
+
+Na Etapa 4.1.50, foi implementado o Portal do Cliente em arquitetura serverless, com uma Netlify Function conectada ao Cloud Firestore por meio do Firebase Admin SDK, substituindo o antigo mecanismo de sincronização local baseado em Express e arquivo `data/portal-store.json`.
+
+A implementação declarou como principais arquivos:
+
+- `netlify/functions/portal.ts`
+- `netlify/functions/portalCore.ts`
+- `netlify/functions/portalFirestore.ts`
+- `src/services/portalService.ts`
+- `src/components/PortalCliente.tsx`
+- `src/types.ts`
+- `server.ts`
+- `netlify.toml`
+- `public/_redirects`
+- `.env.example`
+- `test_portal_serverless_suite.ts`
+- `test_etapa_4_1_45_suite.ts`
+
+A implementação anterior foi reportada como concluída, com testes automatizados aprovados, build e lint sem erros e ausência de referências ao `firebase-admin` no bundle cliente.
+
+Entretanto, ainda não houve implantação da Function com credenciais reais nem homologação end-to-end com o Firestore remoto.
+
+## 2. OBJETIVO DA ETAPA
+
+Realizar uma **auditoria técnica independente, rigorosa e adversarial** da implementação da Etapa 4.1.50, procurando vulnerabilidades, falhas de lógica, inconsistências, riscos de exposição de dados, problemas de integridade, falhas de configuração e eventuais testes que estejam aprovando cenários sem comprovar efetivamente a segurança necessária.
+
+Esta etapa deverá avaliar se a implementação está realmente segura para uma futura disponibilização do Portal do Cliente na internet.
+
+O objetivo não é confirmar o relatório anterior, mas verificar criticamente suas afirmações.
+
+Assuma o papel de auditor independente especializado em:
+
+- Segurança de aplicações web.
+- Firebase Authentication e Firebase Admin SDK.
+- Cloud Firestore.
+- Netlify Functions e arquitetura serverless.
+- APIs REST públicas.
+- Proteção contra enumeração e abuso.
+- LGPD e minimização de dados.
+- Segurança de aplicações jurídicas.
+- Integridade referencial e controle de acesso.
+- Testes automatizados, testes adversariais e análise de código.
+
+## 3. RESTRIÇÕES ABSOLUTAS — MODO SOMENTE LEITURA
+
+Esta etapa é exclusivamente de auditoria.
+
+**NÃO MODIFIQUE NENHUM ARQUIVO.**
+
+Não execute nenhuma ação que altere o projeto, o ambiente, o banco de dados ou a infraestrutura.
+
+É expressamente proibido:
+
+- Alterar, criar, excluir, renomear ou formatar arquivos.
+- Corrigir problemas encontrados.
+- Refatorar qualquer componente.
+- Modificar regras do Firestore.
+- Alterar configurações do Firebase.
+- Alterar configurações da Netlify.
+- Criar ou configurar Service Accounts.
+- Inserir, alterar ou excluir documentos no Firestore remoto.
+- Executar operações de gravação remota.
+- Alterar claims de usuários.
+- Alterar usuários ou permissões.
+- Configurar variáveis de ambiente.
+- Executar deploy.
+- Fazer commit, push ou merge.
+- Limpar, recriar ou migrar dados.
+- Inserir dados de teste em ambientes remotos.
+- Executar testes que possam produzir efeitos colaterais externos.
+
+Os testes permitidos deverão ser locais, isolados e utilizar mocks, fixtures ou repositórios in-memory.
+
+Se algum teste exigir credenciais, recursos remotos ou qualquer operação com efeitos colaterais, não o execute. Registre a limitação e descreva como esse teste poderá ser realizado futuramente em ambiente controlado.
+
+Preserve integralmente o estado atual do projeto.
+
+## 4. AUDITORIA DOS TOKENS DE ACESSO
+
+Inspecione profundamente o mecanismo de geração, armazenamento, recuperação, validação, comparação, expiração e revogação dos tokens do Portal do Cliente.
+
+Verifique:
+
+### 4.1. Entropia e previsibilidade
+
+- Como os tokens são gerados?
+- A geração utiliza fonte criptograficamente segura?
+- Os tokens são suficientemente aleatórios?
+- Existe risco de previsibilidade, colisão ou repetição?
+- Existe dependência de timestamp, `Math.random()` ou identificadores previsíveis?
+- A geração possui tamanho e entropia adequados?
+- Há garantia de unicidade?
+
+Não confunda validação do formato do token com garantia de sua imprevisibilidade.
+
+### 4.2. Armazenamento dos tokens
+
+Verifique:
+
+- Se o token original é armazenado em texto puro no Firestore.
+- Se o token poderia ser armazenado apenas como hash SHA-256.
+- Se a arquitetura atual permite migrar para armazenamento por hash sem comprometer a funcionalidade.
+- Se tokens podem aparecer em logs, console, exceptions, auditorias, analytics ou mensagens de erro.
+- Se existe risco de exposição pelo histórico do navegador, referer, ferramentas de monitoramento ou URL.
+
+Avalie especificamente se a utilização do SHA-256 para pré-hash e comparação em tempo constante realmente protege os tokens armazenados ou se essa proteção está sendo interpretada de forma incorreta.
+
+Não recomende alterações automaticamente. Apresente os riscos e a justificativa técnica.
+
+### 4.3. Validação e revogação
+
+Verifique se a validação contempla corretamente:
+
+- Token inexistente.
+- Token malformado.
+- Token desativado.
+- Token revogado.
+- Token expirado.
+- Expiração exatamente no instante da consulta.
+- Token com datas inválidas.
+- Token com ausência de data de expiração.
+- Token duplicado no banco.
+- Resultado ambíguo.
+- Processo inexistente.
+- Cliente inexistente.
+- Vínculo divergente entre link, processo e cliente.
+
+Verifique se a revogação produz efeito imediato ou se existe algum mecanismo de cache que possa manter o acesso indevidamente.
+
+## 5. AUDITORIA ANTI-ENUMERAÇÃO
+
+Analise o mecanismo de anti-enumeração.
+
+Verifique se as situações abaixo retornam respostas indistinguíveis para um usuário externo:
+
+- Token inexistente.
+- Token expirado.
+- Token revogado.
+- Link inativo.
+- Processo inexistente.
+- Cliente inexistente.
+- Divergência referencial.
+- Token duplicado ou ambíguo.
+
+Compare:
+
+- Status HTTP.
+- Corpo da resposta.
+- Headers.
+- Tamanho aproximado da resposta.
+- Diferenças de comportamento.
+- Tempo de processamento.
+- Possibilidade de inferência através de métricas.
+
+Determine se a resposta uniforme 404 realmente impede a descoberta da existência de processos e clientes.
+
+Identifique eventuais diferenças temporais relevantes, sem afirmar vulnerabilidade apenas por diferenças teóricas que não sejam demonstráveis.
+
+## 6. AUDITORIA DO RATE LIMITING
+
+Analise integralmente a implementação de rate limiting em `portal_rate_limits`.
+
+A configuração declarada é:
+
+- 30 requisições.
+- Janela de 60 segundos.
+- Identificação baseada em hash do IP com salt.
+- Persistência no Firestore.
+- Transação atômica.
+- Retorno HTTP 429.
+- Header `Retry-After`.
+
+Verifique:
+
+### 6.1. Atomicidade e concorrência
+
+- A transação realmente impede que requisições simultâneas ultrapassem o limite?
+- Há condição de corrida?
+- O contador é incrementado corretamente?
+- A janela temporal é reiniciada corretamente?
+- O horário utilizado é confiável?
+- Existe possibilidade de contador negativo, reset indevido ou bypass?
+- Há problemas com retries automáticos do Firestore?
+
+### 6.2. IP e proxies
+
+- A extração do IP em `x-nf-client-connection-ip`, `x-forwarded-for` e `client-ip` é segura?
+- Existe risco de confiar em headers manipuláveis?
+- A Netlify fornece esses valores de forma confiável no contexto utilizado?
+- Existe risco de escolher o IP errado de uma cadeia `x-forwarded-for`?
+- O mecanismo pode ser contornado alterando headers?
+- O hash do IP é calculado de maneira consistente?
+
+### 6.3. Salt e configuração
+
+- O que acontece quando `PORTAL_RATE_LIMIT_SALT` está ausente?
+- O rate limiting falha de forma segura?
+- Existe salt padrão ou hardcoded?
+- Existe possibilidade de colisão entre ambientes demo e produção?
+- O mecanismo realmente funciona entre diferentes invocações e instâncias serverless?
+
+### 6.4. Limitações operacionais
+
+Avalie se 30 requisições por minuto por IP é suficiente para proteção inicial.
+
+Considere:
+
+- Ataques distribuídos.
+- IPs compartilhados.
+- NAT.
+- Proxies.
+- Botnets.
+- Abuso automatizado.
+- Custo de leitura e gravação no Firestore.
+- Possibilidade de o mecanismo de rate limiting ser usado para gerar custos excessivos.
+
+Não exija uma solução complexa sem necessidade. Diferencie riscos concretos de melhorias futuras.
+
+## 7. AUDITORIA DE INTEGRIDADE REFERENCIAL
+
+Examine a forma como o `portalCore.ts` e `portalFirestore.ts` recuperam os dados do portal.
+
+Confirme a integridade entre:
+
+`portal_link → process → client → movements`
+
+Verifique se:
+
+- O link corresponde ao processo correto.
+- O processo corresponde ao cliente indicado pelo link.
+- As movimentações pertencem exclusivamente ao processo consultado.
+- Movimentações de outros processos não podem ser retornadas.
+- Dados inconsistentes no Firestore são tratados de forma segura.
+- Campos inexistentes ou malformados não provocam exposição indevida.
+- Não existe confiança excessiva em IDs fornecidos pelo frontend.
+- O token é o único mecanismo de seleção da consulta pública e nenhum parâmetro manipulável consegue alterar o processo consultado.
+
+Procure situações em que dados de um cliente possam ser exibidos a outro.
+
+Classifique qualquer possibilidade de vazamento entre clientes como prioridade crítica, se demonstrada.
+
+## 8. AUDITORIA DO DTO PÚBLICO E LGPD
+
+Analise a função `buildStrictPublicPortalDto` e todos os caminhos de montagem dos dados públicos.
+
+A auditoria deverá verificar se o DTO segue efetivamente uma abordagem de allowlist.
+
+Não basta confirmar que determinados campos estão excluídos. Verifique se somente campos explicitamente autorizados são adicionados ao DTO.
+
+### 8.1. Campos permitidos
+
+Avalie os campos descritos como públicos:
+
+- Número do processo.
+- Área.
+- Tribunal.
+- Vara.
+- Comarca.
+- Instância.
+- Assunto.
+- Status.
+- Data de distribuição.
+- Nome público do cliente.
+- Nome e OAB do advogado responsável.
+- Contatos institucionais.
+- Movimentações com `visibleToClient === true`.
+
+### 8.2. Campos proibidos
+
+Verifique se existe qualquer caminho de exposição de:
+
+- CPF.
+- CNPJ.
+- RG.
+- Data de nascimento.
+- Endereço residencial.
+- E-mail pessoal.
+- Telefone pessoal.
+- Dados bancários.
+- Honorários.
+- Valores financeiros.
+- Observações internas.
+- Documentos internos.
+- Credenciais.
+- Tokens.
+- Informações de autenticação.
+- `registeredByUserId`.
+- `whatsappSentTo`.
+- `financial_transactions`.
+- Movimentações privadas.
+- Dados de outros clientes.
+- Metadados que permitam inferir informações sensíveis.
+
+### 8.3. Riscos de evolução
+
+Avalie se futuras inclusões de campos em `types.ts` ou nos modelos de processo/clientes poderiam automaticamente ser expostas pelo portal.
+
+Verifique se a arquitetura é resiliente contra mudanças futuras nos modelos.
+
+Identifique se existem campos que hoje são considerados públicos, mas que podem apresentar riscos dependendo do conteúdo efetivamente inserido pelo usuário.
+
+## 9. AUDITORIA DOS ANDAMENTOS PROCESSUAIS
+
+Verifique o mecanismo:
+
+`visibleToClient === true`
+
+Confirme se:
+
+- A filtragem ocorre no servidor.
+- O frontend não recebe os andamentos internos.
+- A filtragem não depende exclusivamente de ocultação visual.
+- O valor booleano é validado corretamente.
+- Ausência de `visibleToClient` é interpretada como privado.
+- Valores malformados não são interpretados como públicos.
+- Campos de observações internas não são incluídos por engano.
+- Movimentações de outros processos não são misturadas.
+- Descrições e títulos não contêm conteúdo indevido por inclusão automática de campos.
+
+Analise também se o modelo permite que o usuário insira conteúdo sensível em uma movimentação marcada como pública. Diferencie a proteção estrutural do DTO da responsabilidade de quem cadastra o conteúdo.
+
+## 10. AUDITORIA DO FIREBASE ADMIN SDK
+
+Inspecione `portalFirestore.ts` em detalhes.
+
+Verifique:
+
+- Isolamento das credenciais server-side.
+- Ausência de credenciais no frontend.
+- Ausência de exposição no bundle.
+- Inicialização segura do Firebase Admin SDK.
+- Inicialização singleton.
+- Compatibilidade com invocações serverless.
+- Uso de projeto explicitamente configurado.
+- Uso de database ID explicitamente configurado.
+- Ausência de fallback silencioso para `(default)`.
+- Tratamento de credenciais inválidas.
+- Tratamento de erros de permissão.
+- Tratamento de falhas de conexão.
+- Possíveis vazamentos em mensagens de erro.
+- Compatibilidade com o SDK e versões instaladas.
+- Possibilidade de conflito entre apps nomeados.
+- Uso correto de `getFirestore` para database ID específico.
+- Verificação de `FIREBASE_PROJECT_ID` versus project ID contido na Service Account.
+
+Verifique se a exigência de `FIRESTORE_DATABASE_ID` é efetiva em todas as rotas e configurações.
+
+**Banco esperado do LexFlow:**
+
+`ai-studio-lexflowgestojurd-a4daeeff-8614-48e1-84b7-66a50df4c206`
+
+Não faça conexão remota.
+
+Não tente validar credenciais reais.
+
+## 11. AUDITORIA DE SEGREDOS E CONFIGURAÇÃO
+
+Inspecione:
+
+- `.env.example`
+- `netlify.toml`
+- `public/_redirects`
+- Arquivos de configuração.
+- Imports.
+- Scripts.
+- Testes.
+- Logs.
+- Arquivos incluídos no build.
+
+Procure:
+
+- Service Account JSON.
+- Private keys.
+- API keys indevidamente expostas.
+- Secrets hardcoded.
+- Valores padrão inseguros.
+- Secrets com prefixo `VITE_`.
+- Credenciais em testes.
+- Credenciais em commits ou arquivos auxiliares, quando isso puder ser verificado localmente.
+- Dados de configuração sensíveis incluídos no bundle.
+
+Não exiba segredos encontrados integralmente no relatório. Se localizar algum, indique arquivo, localização e natureza, mascarando seu conteúdo.
+
+## 12. AUDITORIA DA NETLIFY FUNCTION
+
+Inspecione `netlify/functions/portal.ts`.
+
+Verifique:
+
+- Restrição de método GET.
+- Resposta 405 para métodos não permitidos.
+- Header `Allow: GET`.
+- Validação de path.
+- Tratamento de token.
+- Tratamento de erros.
+- Respostas HTTP corretas.
+- CORS.
+- Headers de segurança.
+- Cache.
+- Compatibilidade com runtime Netlify.
+- Dependências.
+- Bundling.
+- Tamanho e inicialização da Function.
+- Eventuais problemas com `firebase-admin` externo.
+- Compatibilidade entre configuração de build e runtime.
+- Logs de erros e informações expostas.
+- Respostas em caso de indisponibilidade do Firestore.
+
+Verifique especificamente:
+
+- `Cache-Control: no-store, no-cache, must-revalidate, private`
+- `Pragma: no-cache`
+- `X-Content-Type-Options: nosniff`
+- `X-Frame-Options: DENY`
+- `Referrer-Policy: no-referrer`
+
+Avalie se esses headers estão efetivamente presentes em todas as respostas, inclusive erros, 404, 405, 429 e 503.
+
+Verifique se há necessidade de outros headers ou medidas e classifique pela relevância real.
+
+## 13. AUDITORIA DO ROTEAMENTO
+
+Examine:
+
+- `netlify.toml`
+- `public/_redirects`
+- Configuração do Vite.
+- Estrutura da Function.
+- Arquivos de build.
+- Regras de redirect e rewrite.
+
+A ordem declarada é:
+
+1. `/api/portal/*` → Function.
+2. `/api/portal` → Function.
+3. Demais `/api/*` → 404.
+4. SPA → `/index.html`.
+
+Verifique:
+
+- Ordem real das regras.
+- Sintaxe válida.
+- Prioridade de execução.
+- Conflitos entre `netlify.toml` e `_redirects`.
+- Comportamento de wildcard.
+- Presença da Function no diretório correto.
+- Correspondência entre URL pública e Function.
+- Possibilidade de a Function ser ignorada.
+- Possibilidade de as rotas do portal serem absorvidas pelo fallback SPA.
+- Possibilidade de as rotas `/api/portal` retornarem HTML em vez de JSON.
+- Compatibilidade entre ambiente local e Netlify.
+- Compatibilidade com o deployment preview.
+
+Não declare que o roteamento funciona em produção sem teste real na Netlify.
+
+## 14. AUDITORIA DA TELEMETRIA
+
+Verifique:
+
+- `accessCount`.
+- `lastAccessedAt`.
+- `portal_access_logs`.
+- Uso de `FieldValue.increment`.
+- Uso de `serverTimestamp`.
+- Append-only.
+- Tratamento independente de falhas.
+- Dados registrados.
+- Hash de IP.
+- Ausência de token completo nos logs.
+- Ausência de informações pessoais excessivas.
+- Ausência de possibilidade de injeção em campos de log.
+- Risco de logs gerarem custos excessivos.
+- Risco de a telemetria falhar silenciosamente de forma permanente.
+
+Verifique se o contador e o log são atualizados de forma coerente, sem afirmar atomicidade quando forem operações separadas.
+
+Avalie se o modelo de retenção de `portal_access_logs` e `portal_rate_limits` precisa de política de expiração ou limpeza.
+
+## 15. AUDITORIA DO FRONTEND
+
+Inspecione `PortalCliente.tsx`, `portalService.ts` e os pontos de integração em `App.tsx`.
+
+Verifique:
+
+- O frontend consome somente o DTO público.
+- Não consulta diretamente coleções sensíveis.
+- Não usa credenciais administrativas.
+- Não possui dados fictícios residuais.
+- Não possui contatos, endereço ou WhatsApp hardcoded.
+- Fallbacks neutros.
+- Tratamento de erros.
+- Tratamento de loading.
+- Mensagens para token inválido.
+- Mensagens para indisponibilidade.
+- Compatibilidade com o retorno JSON.
+- Possíveis diferenças entre dados omitidos e dados vazios.
+- XSS.
+- Uso de `dangerouslySetInnerHTML`.
+- Renderização segura de títulos e descrições de andamentos.
+- Links externos.
+- Redirecionamentos.
+- Uso de URLs manipuláveis.
+- Possíveis vazamentos através do estado React ou console.
+
+Preserve a identidade visual. Não proponha redesign.
+
+## 16. AUDITORIA DO SERVIDOR EXPRESS LEGADO
+
+Inspecione `server.ts`.
+
+Confirme:
+
+- Remoção efetiva de `/api/portal/sync`.
+- Remoção do `data/portal-store.json`.
+- Ausência de dependências residuais do antigo mecanismo.
+- Compatibilidade da rota local `/api/portal/:token` com o núcleo compartilhado.
+- Ausência de duplicação de regras de segurança.
+- Ausência de inconsistências entre execução local e serverless.
+
+Avalie se a manutenção de rotas locais DataJud gera algum impacto sobre o Portal do Cliente.
+
+Não modifique o servidor.
+
+## 17. AUDITORIA DOS TESTES AUTOMATIZADOS
+
+Inspecione as suítes relacionadas ao Portal do Cliente e determine se elas realmente validam o comportamento descrito.
+
+Priorize:
+
+- `test_portal_serverless_suite.ts`
+- `test_etapa_4_1_45_suite.ts`
+- `test_security_sanitization_suite.ts`
+- `test_etapa_4_1_48_persistence_suite.ts`
+- `test_whatsapp_modal_react_suite.tsx`
+- `test_portal_real_firebase_integration.ts`
+
+Verifique:
+
+- Se os testes são reais ou predominantemente regex/static assertions.
+- Se os mocks reproduzem adequadamente o Firestore.
+- Se as transações são efetivamente testadas.
+- Se existe teste de concorrência.
+- Se existem testes de abuso.
+- Se existem testes para erros de configuração.
+- Se os testes podem passar apesar de uma falha na implementação.
+- Se os asserts estão verificando resultados ou somente presença de código.
+- Se há dependência de fixtures incompletas.
+- Se a cobertura das funções críticas é suficiente.
+- Se existem testes contraditórios ou obsoletos.
+- Se as suítes antigas foram removidas com segurança.
+- Se a remoção das suítes obsoletas deixou lacunas de cobertura.
+
+Não aceite apenas a quantidade de testes como indicador de qualidade.
+
+## 18. TESTES ADVERSARIAIS LOCAIS
+
+Se for seguro e possível, execute testes adicionais locais e sem efeitos colaterais para tentar encontrar falhas.
+
+Utilize exclusivamente mocks, fixtures e dados fictícios.
+
+Exemplos de cenários:
+
+- Token com caracteres inesperados.
+- Token muito longo.
+- Token muito curto.
+- Token repetido.
+- Dois links com o mesmo token.
+- Link vinculado ao processo A e cliente B.
+- Processo vinculado a cliente diferente.
+- Movimentação de outro processo.
+- `visibleToClient` como `undefined`.
+- `visibleToClient` como string `"true"`.
+- Campo contendo payload XSS.
+- Campo contendo HTML.
+- Campo contendo informações financeiras.
+- Cliente com CPF e endereço inseridos no objeto.
+- Falha de telemetria.
+- Falha de rate limiting.
+- Firestore indisponível.
+- Credencial malformada.
+- Database ID ausente.
+- Project ID divergente.
+- Headers de IP manipulados.
+- Requisições simultâneas.
+- Métodos HTTP diferentes de GET.
+- Respostas com erro contendo stack trace.
+- Possível cache indevido.
+- Token expirado no limite exato do timestamp.
+- Link revogado simultaneamente com uma tentativa de acesso.
+
+Não altere os arquivos para criar os testes.
+
+Caso a criação de testes temporários exija escrever arquivos, não faça isso. Execute os testes somente por mecanismos que não alterem o projeto ou utilize as suítes existentes.
+
+## 19. AUDITORIA DE RISCOS OPERACIONAIS E CUSTOS
+
+Avalie possíveis riscos relacionados a:
+
+- Firestore reads.
+- Firestore writes.
+- Transações.
+- Logs.
+- Rate limiting.
+- Invocações de Function.
+- Bots.
+- Abuso de URLs.
+- Requisições repetidas.
+- Crescimento de coleções de logs.
+- Limpeza de registros expirados.
+- Falhas de configuração.
+- Dependência de uma única Function.
+- Timeout.
+- Cold starts.
+- Erros que gerem loops de retry.
+
+Não faça estimativas financeiras sem dados suficientes. Se possível, indique os fatores que determinarão os custos, sem inventar valores.
+
+## 20. COMPATIBILIDADE COM A SEPARAÇÃO DEMO E PRODUÇÃO
+
+O LexFlow está adotando uma arquitetura de ambientes separados:
+
+- LexFlow Demo: ambiente para testes, demonstrações e dados fictícios.
+- LexFlow Production: ambiente para dados reais do escritório.
+
+Verifique se a Etapa 4.1.50 pode causar riscos de cruzamento de ambientes.
+
+Confirme, por análise de código:
+
+- Se o projeto Firebase é explicitamente validado.
+- Se o banco de dados é explicitamente validado.
+- Se a Function pode acessar banco de outro ambiente por configuração incorreta.
+- Se existe fallback de configuração.
+- Se variáveis server-side podem apontar silenciosamente para outro projeto.
+- Se logs e rate limits são segregados por ambiente.
+- Se o ambiente demo e produção podem compartilhar registros de controle.
+- Se existe risco de uso de credenciais de produção na demo.
+
+Não altere nenhum ambiente e não acesse remotamente os projetos.
+
+## 21. CLASSIFICAÇÃO DAS CONSTATAÇÕES
+
+Classifique todas as constatações em:
+
+### CRÍTICA
+Possibilidade demonstrável de exposição de dados de terceiros, acesso não autorizado, comprometimento grave ou violação estrutural de segurança.
+
+### ALTA
+Falha que compromete significativamente a segurança, confiabilidade, integridade ou funcionamento do portal.
+
+### MÉDIA
+Problema relevante, mas com impacto limitado ou mitigação existente.
+
+### BAIXA
+Melhoria, robustez, manutenção, clareza ou risco residual pequeno.
+
+### INFORMATIVA
+Observação técnica sem vulnerabilidade identificada.
+
+Para cada achado, informe:
+
+1. ID.
+2. Classificação.
+3. Arquivo e localização.
+4. Descrição objetiva.
+5. Evidência encontrada.
+6. Cenário de exploração ou impacto.
+7. Probabilidade.
+8. Consequência.
+9. Recomendação.
+10. Se impede a homologação.
+
+Não classifique uma vulnerabilidade como crítica ou alta sem apresentar evidência técnica concreta.
+
+Diferencie:
+
+- Vulnerabilidade comprovada.
+- Risco potencial.
+- Limitação de arquitetura.
+- Melhoria recomendada.
+- Item não verificável no ambiente atual.
+
+## 22. CRITÉRIOS DE APROVAÇÃO
+
+A etapa somente poderá ser considerada APROVADA PARA FUTURA HOMOLOGAÇÃO se:
+
+- Não forem encontradas vulnerabilidades críticas.
+- Não forem encontrados riscos altos não mitigados.
+- Tokens forem adequadamente protegidos.
+- Não houver risco de acesso cruzado entre clientes.
+- DTO público estiver protegido por allowlist.
+- Andamentos internos forem filtrados no servidor.
+- Credenciais estiverem isoladas.
+- Firebase Admin SDK estiver conectado conceitualmente ao banco explicitamente selecionado, sem fallback.
+- Rate limiting tiver implementação coerente.
+- Erros não expuserem detalhes internos.
+- Roteamento estiver configurado corretamente no código.
+- Os testes não apresentarem falsa sensação de segurança por asserts superficiais.
+- Não houver regressão estrutural identificada.
+- Os riscos residuais estiverem claramente documentados.
+
+A aprovação desta auditoria **não deverá ser confundida com autorização para configuração de credenciais, publicação, deploy ou homologação ao vivo**.
+
+## 23. FORMATO OBRIGATÓRIO DO RELATÓRIO FINAL
+
+Ao concluir, apresente um relatório organizado nos seguintes tópicos:
+
+### A. Resumo executivo
+Conclusão objetiva da auditoria.
+
+### B. Escopo efetivamente analisado
+Arquivos, componentes, serviços e testes examinados.
+
+### C. Metodologia
+Como a auditoria foi conduzida e quais testes foram realizados.
+
+### D. Matriz de segurança
+Tabela com:
+
+| ID | Severidade | Achado | Arquivo | Impacto | Impede homologação? |
+
+### E. Auditoria detalhada
+Análise aprofundada por área, com evidências de código e localização.
+
+### F. Testes realizados
+Lista dos testes, comandos, resultados e limitações.
+
+### G. Vulnerabilidades e riscos
+Separação entre vulnerabilidades comprovadas, riscos potenciais e melhorias.
+
+### H. Integridade e LGPD
+Conclusão específica sobre proteção de dados dos clientes e processos.
+
+### I. Configuração e infraestrutura
+Avaliação de Netlify, Firebase Admin, redirects e ambiente serverless.
+
+### J. Pendências
+Lista objetiva do que precisa ser resolvido, se houver.
+
+### K. Recomendações
+Correções priorizadas, sem implementá-las.
+
+### L. Veredito final
+Utilize exclusivamente um dos seguintes:
+
+- **APROVADO PARA FUTURA HOMOLOGAÇÃO**
+- **APROVADO COM RESSALVAS**
+- **NÃO APROVADO — CORREÇÕES NECESSÁRIAS**
+
+Explique o motivo.
+
+### M. Próxima etapa sugerida
+Indique qual deve ser o próximo passo do LexFlow, sem executar nenhuma ação.
+
+## 24. DIRETRIZES FINAIS
+
+- Seja rigoroso, objetivo e tecnicamente fundamentado.
+- Não confie automaticamente no relatório da Etapa 4.1.50.
+- Não considere os testes anteriores infalíveis.
+- Não invente evidências.
+- Não afirme que acessou o Firestore remoto.
+- Não afirme que validou a Function publicada.
+- Não afirme que realizou teste real na Netlify.
+- Não esconda limitações.
+- Não transforme melhorias cosméticas em bloqueios de segurança.
+- Não proponha redesign do Portal do Cliente.
+- Não reescreva componentes sem necessidade.
+- Não execute correções.
+- Não altere arquivos.
+- Não faça commit ou push.
+- Não realize deploy.
+- Não configure credenciais.
+- Não faça operações remotas.
+
+**O produto desta etapa é exclusivamente um relatório independente de auditoria.**
+
+Ao final, informe expressamente:
+
+**“Nenhum arquivo, configuração, dado remoto, credencial, regra de segurança, usuário ou ambiente foi alterado durante esta auditoria.”**
+
+A auditoria deve ser suficientemente profunda para determinar se a Etapa 4.1.50 merece confiança para prosseguir à preparação de homologação, ou se há problemas que precisam ser corrigidos antes disso.
