@@ -1,0 +1,89 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Funções auxiliares de controle de acesso e identidade
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Identificação inequívoca do Advogado Proprietário
+    // Baseada estritamente em Custom Claims assinadas criptograficamente pelo Firebase Admin SDK
+    // e com verificação obrigatória de e-mail autenticado.
+    // Elimina herança frágil de papéis em texto (localStorage/perfil) e UIDs estáticos.
+    function isOwner() {
+      return isAuthenticated() &&
+        request.auth.token.owner == true &&
+        request.auth.token.email_verified == true;
+    }
+
+    // 1. Coleções Operacionais Internas (Acesso direto pelo SDK Cliente restrito ao Proprietário)
+    // Clientes externos NUNCA acessam o Firestore diretamente pelo SDK cliente.
+    match /users/{userId} {
+      allow read, write: if isOwner();
+    }
+
+    match /clients/{clientId} {
+      allow read, write: if isOwner();
+    }
+
+    match /cases/{caseId} {
+      allow read, write: if isOwner();
+    }
+
+    match /processes/{processId} {
+      allow read, write: if isOwner();
+    }
+
+    match /movements/{movementId} {
+      allow read, write: if isOwner();
+    }
+
+    match /tasks/{taskId} {
+      allow read, write: if isOwner();
+    }
+
+    match /calendar_events/{eventId} {
+      allow read, write: if isOwner();
+    }
+
+    // Proteção rigorosa de dados contábeis e honorários
+    match /financial_transactions/{transactionId} {
+      allow read, write: if isOwner();
+    }
+
+    match /honorarium_contracts/{contractId} {
+      allow read, write: if isOwner();
+    }
+
+    // Tokens de portal: gerenciamento pelo proprietário (consumo de dados por clientes via proxy backend)
+    match /portal_links/{linkId} {
+      allow read, write: if isOwner();
+    }
+
+    match /notifications/{notificationId} {
+      allow read, write: if isOwner();
+    }
+
+    match /office_settings/{settingId} {
+      allow read, write: if isOwner();
+    }
+
+    // 3. Trilha de Auditoria (Append-only)
+    // Criação e leitura permitidas exclusivamente para o proprietário autenticado.
+    // Atualização e exclusão são categoricamente vedadas nas regras do Firestore.
+    // NOTA DE SEGURANÇA: O Firebase Admin SDK opera com privilégios totais e contorna estas regras.
+    // A imutabilidade em relação a operações de backend deve ser garantida pela camada de serviços do servidor.
+    match /audit_logs/{logId} {
+      allow create: if isOwner();
+      allow read: if isOwner();
+      allow update, delete: if false;
+    }
+
+    // 4. Fallback Default Deny para quaisquer coleções ou documentos não expressamente autorizados
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+

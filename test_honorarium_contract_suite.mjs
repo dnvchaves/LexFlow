@@ -1,0 +1,30 @@
+import { buildHonorariumInstallments, getTransactionPaidAmount, validatePartialPayment } from './src/services/honorariumRules.ts';
+import { getClientLinkedRecordCounts } from './src/services/relationshipIntegrity.ts';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const equal = (actual, expected, message) => assert.deepEqual(actual, expected, message);
+const schedule = buildHonorariumInstallments(1000, 3, '2026-01-31', 1);
+equal(schedule.map(item => item.amount), [333.34, 333.33, 333.33], 'divide o total em centavos sem diferença de arredondamento');
+equal(schedule.map(item => item.dueDate), ['2026-01-31', '2026-02-28', '2026-03-31'], 'preserva o dia do vencimento e ajusta meses mais curtos');
+assert.throws(() => buildHonorariumInstallments(0, 2, '2026-01-01', 1), /valor total/);
+assert.throws(() => buildHonorariumInstallments(100, 61, '2026-01-01', 1), /quantidade/);
+assert.equal(getTransactionPaidAmount({ id:'t1', value:100, paidAmount:35, status:'Pendente' }), 35);
+assert.equal(getTransactionPaidAmount({ id:'t2', value:100, status:'Pago' }), 100);
+assert.equal(validatePartialPayment(25, 100, 75), true);
+assert.equal(validatePartialPayment(25, 100, 76), false);
+assert.equal(validatePartialPayment(0, 100, 0), false);
+assert.throws(() => buildHonorariumInstallments(0.01, 2, '2026-01-01', 1), /centavos/);
+const relations = getClientLinkedRecordCounts({ clientId:'c1', cases:[], processes:[], tasks:[], events:[], transactions:[], honorariumContracts:[{id:'h1',clientId:'c1'}], portalLinks:[] });
+assert.equal(relations.honorariumContracts, 1, 'contratos de honorários também protegem o cadastro do cliente contra exclusão');
+
+const persistenceTypes = readFileSync('./src/services/persistence/types.ts', 'utf8');
+const rules = readFileSync('./firestore.rules', 'utf8');
+const blueprint = JSON.parse(readFileSync('./firebase-blueprint.json', 'utf8'));
+assert.match(persistenceTypes, /honorarium_contracts/);
+assert.match(rules, /match \/honorarium_contracts\/\{contractId\}[\s\S]*?allow read, write: if isOwner\(\);/);
+assert.ok(blueprint.firestore['/honorarium_contracts/{contractId}']);
+const backupService = readFileSync('./src/services/dataBackupService.ts', 'utf8');
+assert.match(backupService, /honorarium_contracts/);
+assert.match(backupService, /awaitingSuccess/);
+console.log('Etapa 9 — honorários: 15/15 verificações aprovadas.');
