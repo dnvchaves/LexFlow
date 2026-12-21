@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const EXPECTED_PROJECT_ID = 'gen-lang-client-0231897226';
-export const OWNER_EMAIL = 'davidvieira.advocacia@gmail.com';
+export const OWNER_EMAIL = 'davidnascimento.v@gmail.com';
 export const EXPECTED_DATABASE_ID = 'ai-studio-lexflowgestojurd-a4daeeff-8614-48e1-84b7-66a50df4c206';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
