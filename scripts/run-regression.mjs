@@ -20,11 +20,22 @@ const discovered = readdirSync(projectRoot)
 const suites = discovered.filter((name) => runExternal || !externalSuites.has(name));
 const skipped = discovered.filter((name) => !suites.includes(name));
 
-// Algumas suítes (ex.: 4.1.45) verificam artefatos do build (dist/_redirects). Gera o build antes.
+// O build é pré-requisito da regressão. Se falhar, interrompe a execução para
+// impedir falso positivo causado por artefatos antigos em dist/.
 console.log('Gerando build de verificação (vite build)...');
-const build = spawnSync('npx', ['vite', 'build'], { cwd: projectRoot, stdio: 'ignore', env: process.env });
-if (build.status !== 0) {
-  console.error('FALHOU: vite build. As suítes que dependem do build podem falhar.');
+const build = spawnSync('npx', ['vite', 'build'], {
+  cwd: projectRoot,
+  stdio: 'inherit',
+  env: process.env,
+});
+if (build.error || build.status !== 0) {
+  console.error('FALHOU: vite build. A regressão foi interrompida; as suítes não serão executadas.');
+  if (build.error) {
+    console.error('Não foi possível iniciar o build:', build.error.message);
+  } else {
+    console.error(`Código de saída: ${build.status ?? 'indisponível'}; sinal: ${build.signal ?? 'nenhum'}`);
+  }
+  process.exit(1);
 }
 
 let failed = 0;
