@@ -72,6 +72,7 @@ function runStaticValidationSuite() {
   const hasOwnerVerification = rulesContent.includes("function isOwner()");
   const hasCustomClaimCheck = rulesContent.includes("request.auth.token.owner == true");
   const hasEmailVerifiedCheck = rulesContent.includes("request.auth.token.email_verified == true");
+  const hasCanonicalOwnerEmailCheck = rulesContent.includes("request.auth.token.email == 'davidvieira.advocacia@gmail.com'");
   const hasNoLegacyRoleSpoofing = !rulesContent.includes("request.auth.token.role == 'Administrador'");
   const hasNoHardcodedUid = !rulesContent.includes("lexflow_owner_uid");
 
@@ -81,6 +82,7 @@ function runStaticValidationSuite() {
   console.log(`  ${hasOwnerVerification ? '✅ [PASS]' : '❌ [FAIL]'} Função isOwner() declarada`);
   console.log(`  ${hasCustomClaimCheck ? '✅ [PASS]' : '❌ [FAIL]'} Validação estrita por Custom Claim criptográfica (token.owner == true)`);
   console.log(`  ${hasEmailVerifiedCheck ? '✅ [PASS]' : '❌ [FAIL]'} Validação de e-mail verificado (token.email_verified == true)`);
+  console.log(`  ${hasCanonicalOwnerEmailCheck ? '✅ [PASS]' : '❌ [FAIL]'} Validação do e-mail prioritário exato no token`);
   console.log(`  ${hasNoLegacyRoleSpoofing ? '✅ [PASS]' : '❌ [FAIL]'} Remoção de brecha de role="Administrador" client-side (spoofing eliminado)`);
   console.log(`  ${hasNoHardcodedUid ? '✅ [PASS]' : '❌ [FAIL]'} Remoção de UID estático hardcoded`);
   console.log(`  ${hasNoExcludedFeatureRules ? '✅ [PASS]' : '❌ [FAIL]'} Sem regras para funcionalidades excluídas (PJe, DataJud, documentos): default deny cobre essas coleções`);
@@ -108,14 +110,14 @@ function runStaticValidationSuite() {
 
   const structuralChecksPassed = [
     hasVersionHeader, hasCloudFirestoreService, hasOwnerVerification,
-    hasCustomClaimCheck, hasEmailVerifiedCheck, hasNoLegacyRoleSpoofing,
+    hasCustomClaimCheck, hasEmailVerifiedCheck, hasCanonicalOwnerEmailCheck, hasNoLegacyRoleSpoofing,
     hasNoHardcodedUid, hasNoExcludedFeatureRules, hasAuditImmutability,
     hasCatchAllDeny, hasNoPermissiveForks
   ].filter(Boolean).length;
 
   const allPassed = (entitiesPassed === requiredEntities.length) &&
                     (securityMetaPassed === pathsToCheck.length) &&
-                    (structuralChecksPassed === 11) &&
+                    (structuralChecksPassed === 12) &&
                     (collectionsMapped === collectionMatches.length);
 
   console.log('\n================================================================');
