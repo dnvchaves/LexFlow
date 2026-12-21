@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 
 const PROJECT_ID = 'lexflow-local-test';
+const PRIORITY_OWNER_EMAIL = 'davidvieira.advocacia@gmail.com';
 
 async function runEmulatorTestSuite() {
   console.log('================================================================');
@@ -71,7 +72,7 @@ async function runEmulatorTestSuite() {
 
     // 4. Usuário com claim 'owner: true' mas com e-mail NÃO verificado (email_verified: false)
     const unverifiedOwnerDb = testEnv.authenticatedContext('owner_unverified', {
-      email: 'advogado@lexflow.test',
+      email: PRIORITY_OWNER_EMAIL,
       owner: true,
       email_verified: false // Teste de bloqueio de conta pendente de validação
     }).firestore();
@@ -82,9 +83,16 @@ async function runEmulatorTestSuite() {
       email_verified: true
     }).firestore();
 
-    // 6. Advogado Proprietário Legítimo: custom claim criptográfica 'owner: true' e 'email_verified: true'
-    const legitimateOwnerDb = testEnv.authenticatedContext('owner_roberto_silveira', {
+    // 6. Claim de proprietário com e-mail verificado, mas diferente do e-mail autorizado.
+    const wrongEmailOwnerDb = testEnv.authenticatedContext('owner_wrong_email', {
       email: 'roberto@lexflow.adv.br',
+      owner: true,
+      email_verified: true
+    }).firestore();
+
+    // 7. Proprietário legítimo: claim, e-mail verificado e e-mail prioritário coincidentes.
+    const legitimateOwnerDb = testEnv.authenticatedContext('owner_david_vieira', {
+      email: PRIORITY_OWNER_EMAIL,
       owner: true,
       email_verified: true
     }).firestore();
@@ -148,6 +156,9 @@ async function runEmulatorTestSuite() {
     await assertFails(spoofedUidDb.collection('clients').doc('cli-1').get());
     countPass('Rejeição de requisição com UID legado sem claim criptográfica owner:true');
 
+    await assertFails(wrongEmailOwnerDb.collection('clients').doc('cli-1').get());
+    countPass('Rejeição de owner:true com e-mail diferente do proprietário autorizado');
+
     // =============================================================
     // GRUPO 3: ISOLAMENTO TOTAL DE CREDENCIAIS (RESTRIÇÃO NO SDK CLIENTE)
     // =============================================================
@@ -194,8 +205,8 @@ async function runEmulatorTestSuite() {
       comarca: 'Belo Horizonte',
       clientPolo: 'Ativo',
       contraryParty: 'Parte Contrária Teste',
-      responsibleLawyerId: 'owner_roberto_silveira',
-      responsibleLawyerName: 'Dr. Roberto Silveira',
+      responsibleLawyerId: 'owner_david_vieira',
+      responsibleLawyerName: 'Advogado Proprietário',
       distributionDate: '2026-10-01',
       status: 'Em andamento',
       priority: 'Média',
@@ -209,7 +220,7 @@ async function runEmulatorTestSuite() {
       code: 'CAS-2026-HARDEN',
       title: 'Caso com Hardening no Emulador',
       clientId: 'cli-hardened-owner',
-      responsibleLawyerId: 'owner_roberto_silveira',
+      responsibleLawyerId: 'owner_david_vieira',
       area: 'Cível',
       status: 'Ativo',
       priority: 'Alta',
@@ -226,7 +237,7 @@ async function runEmulatorTestSuite() {
       value: 6500.00,
       dueDate: '2026-10-30',
       status: 'Pendente',
-      registeredByUserId: 'owner_roberto_silveira',
+      registeredByUserId: 'owner_david_vieira',
       createdAt: new Date().toISOString()
     }));
     countPass('Permissão de gestão financeira para o proprietário em /financial_transactions');
@@ -250,8 +261,8 @@ async function runEmulatorTestSuite() {
     const logId = 'log-audit-hardened-1';
     await assertSucceeds(legitimateOwnerDb.collection('audit_logs').doc(logId).set({
       id: logId,
-      userId: 'owner_roberto_silveira',
-      userName: 'Dr. Roberto Silveira',
+      userId: 'owner_david_vieira',
+      userName: 'Advogado Proprietário',
       userRole: 'Administrador',
       action: 'Auditoria de Hardening Etapa 4.1.17',
       entity: 'Segurança',
