@@ -158,7 +158,7 @@ async function runFirebaseAuthSuite() {
   await test('Correspondência de e-mail autorizado é case-insensitive com trim preservado', async () => {
     const mockUpperCaseOwner: any = {
       uid: 'owner_david_case_uid',
-      email: '  DAVIDVIEIRA.ADVOCACIA@gmail.com ',
+      email: '  DAVIDNASCIMENTO.V@gmail.com ',
       displayName: 'Dr. David Vieira',
       emailVerified: true,
       getIdTokenResult: async () => ({
@@ -191,7 +191,7 @@ async function runFirebaseAuthSuite() {
   });
 
   await test('Conta proprietária atual (davidnascimento.v@gmail.com) é reconhecida com owner: true', async () => {
-    const mockBlockedEmail: any = {
+    const mockOwnerEmail: any = {
       uid: 'blocked_uid',
       email: 'davidnascimento.v@gmail.com',
       displayName: 'Conta Bloqueada',
