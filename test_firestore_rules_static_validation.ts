@@ -72,7 +72,7 @@ function runStaticValidationSuite() {
   const hasOwnerVerification = rulesContent.includes("function isOwner()");
   const hasCustomClaimCheck = rulesContent.includes("request.auth.token.owner == true");
   const hasEmailVerifiedCheck = rulesContent.includes("request.auth.token.email_verified == true");
-  const hasCanonicalOwnerEmailCheck = rulesContent.includes("request.auth.token.email == 'davidvieira.advocacia@gmail.com'");
+  const hasCanonicalOwnerEmailCheck = rulesContent.includes("request.auth.token.email == 'davidnascimento.v@gmail.com'");
   const hasNoLegacyRoleSpoofing = !rulesContent.includes("request.auth.token.role == 'Administrador'");
   const hasNoHardcodedUid = !rulesContent.includes("lexflow_owner_uid");
 
