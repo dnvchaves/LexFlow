@@ -307,15 +307,12 @@ export async function evaluateUserClaims(user: FirebaseUser | null): Promise<Aut
   // A autorização de proprietário exige cumulativamente:
   // 1. Custom Claim canônica owner: true emitida pelo Firebase
   // 2. E-mail verificado (emailVerified === true)
-  // 3. Correspondência exata com o e-mail prioritário 'davidvieira.advocacia@gmail.com'
-  // 4. Rejeição incondicional da conta não autorizada 'davidnascimento.v@gmail.com'
+  // 3. Correspondência exata com o e-mail proprietário 'davidnascimento.v@gmail.com'
   const emailLower = (user.email || '').toLowerCase().trim();
-  const isUnauthorized = emailLower === 'davidnascimento.v@gmail.com';
   const isOwner = Boolean(
-    !isUnauthorized &&
-    claims.owner === true && 
+    claims.owner === true &&
     user.emailVerified === true &&
-    emailLower === 'davidvieira.advocacia@gmail.com'
+    emailLower === 'davidnascimento.v@gmail.com'
   );
 
   return {
