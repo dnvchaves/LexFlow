@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 
 const PROJECT_ID = 'lexflow-local-test';
-const PRIORITY_OWNER_EMAIL = 'davidvieira.advocacia@gmail.com';
+const PRIORITY_OWNER_EMAIL = 'davidnascimento.v@gmail.com';
 
 async function runEmulatorTestSuite() {
   console.log('================================================================');
