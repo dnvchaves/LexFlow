@@ -4,7 +4,7 @@
  * 
  * Finalidade:
  * Atribuir a Custom Claim `owner: true` exclusivamente à conta prioritária
- * 'davidvieira.advocacia@gmail.com', preservando eventuais claims legítimas existentes,
+ * 'davidnascimento.v@gmail.com', preservando eventuais claims legítimas existentes,
  * sob o princípio de Zero-Trust e com checagem rigorosa de projeto, e-mail verificado,
  * conta ativa e confirmação deliberada de linha de comando.
  * 
@@ -25,9 +25,9 @@ import { initializeApp, getApps, getApp, cert, applicationDefault, App } from 'f
 import { getAuth, Auth, UserRecord } from 'firebase-admin/auth';
 
 export const EXPECTED_PROJECT_ID = 'gen-lang-client-0231897226';
-export const PRIORITY_OWNER_EMAIL = 'davidvieira.advocacia@gmail.com';
+export const PRIORITY_OWNER_EMAIL = 'davidnascimento.v@gmail.com';
 export const DISQUALIFIED_EMAILS = Object.freeze([
-  'davidnascimento.v@gmail.com'
+  'davidvieira.advocacia@gmail.com'
 ]);
 
 export interface ValidationResult {
