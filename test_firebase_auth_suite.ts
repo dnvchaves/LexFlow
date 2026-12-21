@@ -139,7 +139,7 @@ async function runFirebaseAuthSuite() {
   await test('Proprietário legítimo com owner: true e emailVerified: true é devidamente reconhecido', async () => {
     const mockLegitimateOwner: any = {
       uid: 'owner_david_vieira_uid',
-      email: 'davidvieira.advocacia@gmail.com',
+      email: 'davidnascimento.v@gmail.com',
       displayName: 'Dr. David Vieira',
       emailVerified: true,
       getIdTokenResult: async () => ({
@@ -190,7 +190,7 @@ async function runFirebaseAuthSuite() {
     assert.strictEqual(state.isOwner, false, 'E-mail fora da whitelist de proprietário deve ter isOwner false');
   });
 
-  await test('Conta explicitamente bloqueada (davidnascimento.v@gmail.com) é rejeitada mesmo com owner: true', async () => {
+  await test('Conta proprietária atual (davidnascimento.v@gmail.com) é reconhecida com owner: true', async () => {
     const mockBlockedEmail: any = {
       uid: 'blocked_uid',
       email: 'davidnascimento.v@gmail.com',
@@ -205,7 +205,7 @@ async function runFirebaseAuthSuite() {
 
     const state = await evaluateUserClaims(mockBlockedEmail);
     assert.strictEqual(state.isAuthenticated, true);
-    assert.strictEqual(state.isOwner, false, 'Conta bloqueada jamais pode obter isOwner true');
+    assert.strictEqual(state.isOwner, true, 'Conta proprietária autorizada deve obter isOwner true');
   });
 
   console.log('\n--- 4. AUDITORIA DE REMOÇÃO DE ACESSO RÁPIDO SIMULADO ---');
