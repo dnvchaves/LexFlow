@@ -14,7 +14,7 @@ service cloud.firestore {
       return isAuthenticated() &&
         request.auth.token.owner == true &&
         request.auth.token.email_verified == true &&
-        request.auth.token.email == 'davidvieira.advocacia@gmail.com';
+        request.auth.token.email == 'davidnascimento.v@gmail.com';
     }
 
     // 1. Coleções Operacionais Internas (Acesso direto pelo SDK Cliente restrito ao Proprietário)
