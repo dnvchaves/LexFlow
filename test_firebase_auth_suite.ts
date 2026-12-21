@@ -192,9 +192,9 @@ async function runFirebaseAuthSuite() {
 
   await test('Conta proprietária atual (davidnascimento.v@gmail.com) é reconhecida com owner: true', async () => {
     const mockOwnerEmail: any = {
-      uid: 'blocked_uid',
+      uid: 'owner_david_current_uid',
       email: 'davidnascimento.v@gmail.com',
-      displayName: 'Conta Bloqueada',
+      displayName: 'Proprietário Atual',
       emailVerified: true,
       getIdTokenResult: async () => ({
         claims: {
@@ -203,7 +203,7 @@ async function runFirebaseAuthSuite() {
       })
     };
 
-    const state = await evaluateUserClaims(mockBlockedEmail);
+    const state = await evaluateUserClaims(mockOwnerEmail);
     assert.strictEqual(state.isAuthenticated, true);
     assert.strictEqual(state.isOwner, true, 'Conta proprietária autorizada deve obter isOwner true');
   });
