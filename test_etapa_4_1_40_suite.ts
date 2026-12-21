@@ -299,7 +299,7 @@ async function runSuite() {
       // Zero-Trust
       const ownerMock = {
         uid: 'user-owner-123',
-        email: 'davidvieira.advocacia@gmail.com',
+        email: 'davidnascimento.v@gmail.com',
         displayName: 'Dr. David Vieira',
         emailVerified: true,
         photoURL: null,
