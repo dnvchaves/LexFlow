@@ -7,14 +7,14 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Identificação inequívoca do Advogado Proprietário
-    // Baseada estritamente em Custom Claims assinadas criptograficamente pelo Firebase Admin SDK
-    // e com verificação obrigatória de e-mail autenticado.
-    // Elimina herança frágil de papéis em texto (localStorage/perfil) e UIDs estáticos.
+    // Identificação inequívoca do Advogado Proprietário.
+    // Repete os critérios de autorização do frontend: claim assinada,
+    // e-mail verificado e correspondência com o e-mail prioritário.
     function isOwner() {
       return isAuthenticated() &&
         request.auth.token.owner == true &&
-        request.auth.token.email_verified == true;
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'davidvieira.advocacia@gmail.com';
     }
 
     // 1. Coleções Operacionais Internas (Acesso direto pelo SDK Cliente restrito ao Proprietário)
@@ -86,4 +86,3 @@ service cloud.firestore {
     }
   }
 }
-
