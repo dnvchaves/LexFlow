@@ -66,7 +66,7 @@ async function runRealFirebaseIntegrationTest() {
     console.log(`[i] Informação de Auditoria:`);
     console.log(`    Nenhum token real fornecido via variável de ambiente FIREBASE_ID_TOKEN.`);
     console.log(`    Em ambiente de execução automática isolada, a validação de tokens reais do Google`);
-    console.log(`    aguarda interação autenticada do usuário davidvieira.advocacia@gmail.com.`);
+    console.log(`    aguarda interação autenticada do proprietário autorizado do LexFlow (davidnascimento.v@gmail.com).`);
     console.log(`    O pipeline do Admin SDK está 100% configurado e pronto para consumo em produção.`);
   }
 
