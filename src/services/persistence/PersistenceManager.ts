@@ -145,9 +145,7 @@ export class PersistenceManager {
    * Revoga link do portal sem fallback para update/set não atômico.
    */
   async revokePortalLinkAsync(linkId: string, userId: string): Promise<PortalLinkRevocationResult> {
-    const adapter = this.activeAdapter as IPersistenceAdapter & {
-      revokePortalLinkAsync?: (id: string, actorId: string) => Promise<PortalLinkRevocationResult>;
-    };
+    const adapter = this.activeAdapter;
     if (!adapter.revokePortalLinkAsync) {
       throw new Error('O adaptador de persistência ativo não oferece revogação estrita de links do portal; operação bloqueada.');
     }
