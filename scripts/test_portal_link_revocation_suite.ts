@@ -3,6 +3,7 @@ import { JSDOM } from 'jsdom';
 import { LocalStorageAdapter } from '../src/services/persistence/LocalStorageAdapter';
 import { PersistenceManager } from '../src/services/persistence/PersistenceManager';
 import { FirestoreAdapter } from '../src/services/persistence/FirestoreAdapter';
+import { executeConfirmedMutation } from '../src/services/persistence/mutationController';
 import type { ClientPortalLink } from '../src/types';
 
 const dom = new JSDOM('', { url: 'https://lexflow.test' });
@@ -90,13 +91,38 @@ async function run() {
   firestoreStored = null;
   assert.equal((await firestoreA.revokePortalLinkAsync(link.id, 'remote-user-c')).status, 'not_found');
 
+  const toastMessages: string[] = [];
+  const nonSuccess = await executeConfirmedMutation({
+    manager,
+    isHydrated: true,
+    executePersistence: async () => ({ status: 'already_revoked' as const, link: persisted! }),
+    applyLocalState: () => undefined,
+    isSuccessfulResult: result => result.status === 'revoked',
+    shouldAuditResult: result => result.status === 'revoked',
+    auditLog: {
+      userId: 'user-1',
+      userName: 'Teste',
+      userRole: 'Advogado',
+      action: 'Revogação de Link Portal',
+      entity: 'PortalToken',
+      entityId: link.id,
+      details: 'Teste de idempotência'
+    },
+    onToast: message => toastMessages.push(message),
+    successToast: 'Revogado',
+    failureContext: 'Falha no teste'
+  });
+  assert.equal(nonSuccess.ok, false);
+  assert.equal((await manager.getEntityAsync<any[]>('logs', [])).length, 0);
+  assert.equal(toastMessages.length, 0);
+
   const unsupportedFirestore = new FirestoreAdapter({} as any, {} as any);
   await assert.rejects(
     unsupportedFirestore.revokePortalLinkAsync('link-1', 'user-1'),
     /não oferece suporte a transações/
   );
 
-  console.log('Portal link revocation suite: 20 assertions passed.');
+  console.log('Portal link revocation suite: 23 assertions passed.');
 }
 
 run().catch((error) => {
