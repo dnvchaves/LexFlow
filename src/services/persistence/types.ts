@@ -72,6 +72,11 @@ export interface BatchWriteOperation {
   deleteFields?: string[];
 }
 
+export type PortalLinkRevocationResult =
+  | { status: 'revoked'; link: import('../../types').ClientPortalLink }
+  | { status: 'already_revoked'; link: import('../../types').ClientPortalLink }
+  | { status: 'not_found' };
+
 export interface PartialBatchFailureDetails {
   totalOperations: number;
   totalChunks: number;
