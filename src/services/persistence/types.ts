@@ -159,6 +159,11 @@ export interface IPersistenceAdapter {
   createDocAsync?<T>(collection: string, docId: string, data: T): Promise<void>;
 
   /**
+   * Revogação estrita/idempotente de link do portal. Não deve usar fallback de update/set.
+   */
+  revokePortalLinkAsync?(linkId: string, userId: string): Promise<PortalLinkRevocationResult>;
+
+  /**
    * Atualização assíncrona pontual de documento individual preservando createdAt e registrando updatedAt.
    */
   updateDocAsync?<T>(
