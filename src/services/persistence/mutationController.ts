@@ -11,6 +11,10 @@ export interface AuditedMutationInput<TResult = void> {
   isHydrated: boolean;
   executePersistence: () => Promise<TResult>;
   applyLocalState: (result: TResult) => void;
+  /** Permite resultados de domínio confirmados que não representam sucesso da ação solicitada. */
+  isSuccessfulResult?: (result: TResult) => boolean;
+  /** Controla auditoria por resultado; útil para idempotência sem duplicar eventos. */
+  shouldAuditResult?: (result: TResult) => boolean;
   applyPartialState?: (details: PartialBatchFailureDetails) => void;
   auditLog?: Omit<AuditLog, 'id' | 'timestamp'> & { id?: string; timestamp?: string };
   onAuditPersisted?: (log: AuditLog) => void;
@@ -134,17 +138,20 @@ export async function executeConfirmedMutation<TResult = void>(
     onToast,
     successToast,
     successToastType = 'success',
-    failureContext
+    failureContext,
+    isSuccessfulResult,
+    shouldAuditResult
   } = input;
 
   try {
     assertHydratedForWrite(manager, isHydrated);
     const result = await executePersistence();
     applyLocalState(result);
+    const isSuccessful = isSuccessfulResult ? isSuccessfulResult(result) : true;
 
     let auditFailed = false;
     let auditErrorMsg = '';
-    if (auditLog) {
+    if (auditLog && (shouldAuditResult ? shouldAuditResult(result) : isSuccessful)) {
       try {
         const persistedLog = await appendAuditLogAsync(manager, isHydrated, auditLog);
         onAuditPersisted?.(persistedLog);
@@ -163,11 +170,11 @@ export async function executeConfirmedMutation<TResult = void>(
         `Operação principal confirmada, porém o log de auditoria não pôde ser salvo: ${auditErrorMsg}`,
         'error'
       );
-    } else if (successToast) {
+    } else if (isSuccessful && successToast) {
       onToast?.(successToast, successToastType);
     }
 
-    return { ok: true, result, auditFailed };
+    return { ok: isSuccessful, result, auditFailed };
   } catch (err: any) {
     console.error(`[LexFlow Persistence Error] ${failureContext}:`, err);
     const errorMessage = formatPersistenceErrorMessage(err, failureContext);
