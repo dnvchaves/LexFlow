@@ -15,7 +15,8 @@
     "audit:production": "node scripts/preflight.mjs --production",
     "test:preflight": "node scripts/preflight.test.mjs",
     "test:firebase-runtime": "node scripts/firebase-runtime-audit.test.mjs",
-    "audit:firebase:runtime": "node scripts/firebase-runtime-audit.mjs"
+    "audit:firebase:runtime": "node scripts/firebase-runtime-audit.mjs",
+    "test:portal-link-revocation": "tsx scripts/test_portal_link_revocation_suite.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
