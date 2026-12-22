@@ -1,4 +1,4 @@
-import { IPersistenceAdapter, StorageMetadata, BatchWriteOperation } from './types';
+import { IPersistenceAdapter, StorageMetadata, BatchWriteOperation, PortalLinkRevocationResult } from './types';
 import { FirestoreOperationType, PartialBatchExecutionError } from './FirestoreAdapter';
 
 const CANONICAL_TO_LOCAL_KEY: Record<string, string> = {
@@ -552,6 +552,27 @@ export class LocalStorageAdapter implements IPersistenceAdapter {
         nowIso
       );
       this.setStrict(localKey, nextState);
+    }, [localKey]);
+  }
+
+  /**
+   * Revogação estrita serializada no mesmo adaptador local; não cria registros ausentes.
+   * A serialização é válida apenas nesta instância/aba do navegador.
+   */
+  async revokePortalLinkAsync(linkId: string, userId: string): Promise<PortalLinkRevocationResult> {
+    const localKey = this.normalizeLocalKey('portal_links');
+    return this.enqueueWrite(async () => {
+      this.assertValidDocId(linkId, 'portal_links');
+      if (!userId || !userId.trim()) throw new Error('Identificador do usuário inválido para revogação.');
+      const { value: list } = this.readRawStrict<any[]>('portal_links', []);
+      if (!Array.isArray(list)) throw new Error('A coleção local portal_links possui formato inválido; revogação bloqueada.');
+      const current = list.find(item => item && item.id === linkId);
+      if (!current) return { status: 'not_found' };
+      if (current.isActive !== true) return { status: 'already_revoked', link: current };
+      const revokedAt = new Date().toISOString();
+      const updated = { ...current, isActive: false, revokedAt, revokedByUserId: userId, updatedAt: revokedAt };
+      this.setStrict(localKey, list.map(item => item && item.id === linkId ? updated : item));
+      return { status: 'revoked', link: updated };
     }, [localKey]);
   }
 
