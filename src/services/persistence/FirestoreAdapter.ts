@@ -4,7 +4,8 @@ import {
   STORAGE_KEY_TO_COLLECTION,
   FirestoreCollectionName,
   BatchWriteOperation,
-  PartialBatchFailureDetails
+  PartialBatchFailureDetails,
+  PortalLinkRevocationResult
 } from './types';
 import {
   Firestore,
@@ -16,6 +17,7 @@ import {
   deleteDoc,
   deleteField,
   writeBatch,
+  runTransaction,
   DocumentReference
 } from 'firebase/firestore';
 import { db as defaultFirestore } from '../firebaseAuth';
@@ -263,6 +265,7 @@ export interface FirestoreSdkDriver {
   deleteDoc: typeof deleteDoc;
   deleteField: typeof deleteField;
   writeBatch: typeof writeBatch;
+  runTransaction?: typeof runTransaction;
 }
 
 const DEFAULT_SDK_DRIVER: FirestoreSdkDriver = {
@@ -273,7 +276,8 @@ const DEFAULT_SDK_DRIVER: FirestoreSdkDriver = {
   setDoc,
   deleteDoc,
   deleteField,
-  writeBatch
+  writeBatch,
+  runTransaction
 };
 
 export class FirestoreAdapter implements IPersistenceAdapter {
@@ -463,6 +467,50 @@ export class FirestoreAdapter implements IPersistenceAdapter {
         });
       } catch (err: any) {
         throw formatFirestoreError(err, FirestoreOperationType.CREATE, docPath);
+      }
+    });
+  }
+
+  /**
+   * Revogação estrita de link do portal. A leitura e a alteração são atômicas no Firestore.
+   */
+  async revokePortalLinkAsync(linkId: string, userId: string): Promise<PortalLinkRevocationResult> {
+    const canonicalCol = this.resolveCollection('portal_links');
+    if (!linkId || !linkId.trim() || linkId.includes('/') || !userId || !userId.trim()) {
+      throw formatFirestoreError(new Error('Identificador do link ou usuário inválido.'), FirestoreOperationType.UPDATE, `portal_links/${linkId}`);
+    }
+    if (!this.sdk.runTransaction) {
+      throw formatFirestoreError(new Error('O adaptador Firestore não oferece suporte a transações; revogação bloqueada.'), FirestoreOperationType.UPDATE, `portal_links/${linkId}`);
+    }
+    const docPath = `${canonicalCol}/${linkId}`;
+    return this.enqueueDocWrite(docPath, async () => {
+      const docRef = this.sdk.doc(this.firestore, canonicalCol, linkId);
+      try {
+        const result = await this.sdk.runTransaction!(this.firestore, async (transaction) => {
+          const snapshot = await transaction.get(docRef);
+          if (!snapshot.exists()) return { status: 'not_found' } as const;
+          const current = { ...snapshot.data(), id: snapshot.id } as import('../../types').ClientPortalLink;
+          if (current.isActive !== true) return { status: 'already_revoked', link: current } as const;
+          const revokedAt = new Date().toISOString();
+          const updated = { ...current, isActive: false, revokedAt, revokedByUserId: userId };
+          transaction.update(docRef, { isActive: false, revokedAt, revokedByUserId: userId, updatedAt: revokedAt });
+          return { status: 'revoked', link: updated } as const;
+        });
+        if (result.status !== 'not_found') {
+          const cached = { ...result.link };
+          this.memoryCache.set(docPath, cached);
+          this.updateCachedCollectionLists(canonicalCol, 'portal_links', items =>
+            items.map(item => item && item.id === linkId ? cached : item)
+          );
+        } else {
+          this.memoryCache.delete(docPath);
+          this.updateCachedCollectionLists(canonicalCol, 'portal_links', items =>
+            items.filter(item => item && item.id !== linkId)
+          );
+        }
+        return result;
+      } catch (err: any) {
+        throw formatFirestoreError(err, FirestoreOperationType.UPDATE, docPath);
       }
     });
   }
