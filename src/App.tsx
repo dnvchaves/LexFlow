@@ -25,7 +25,6 @@ import {
   createPortalLink,
   extractPortalTokenFromBrowserLocation,
   isConfidentialProcessUpdateInFlight,
-  revokePortalLink,
   updateProcessWithConfidentialRevocationAsync
 } from './services/portalService';
 import { getClientLinkedRecordCounts, getProcessesLinkedToCase } from './services/relationshipIntegrity';
@@ -1469,22 +1468,20 @@ export default function App() {
   const handleRevokePortalLink = async (linkId: string): Promise<boolean> => {
     try {
       if (!currentUser) return false;
-      const target = portalLinks.find(l => l.id === linkId);
-      if (!target) return false;
-      const revoked = revokePortalLink(target, currentUser.id);
-
       const outcome = await executeConfirmedMutation({
         manager: persistenceManager,
         isHydrated: isReadyToPersist(),
         executePersistence: () =>
-          persistenceManager.updateDocAsync('portal_links', linkId, {
-            isActive: revoked.isActive,
-            revokedAt: revoked.revokedAt,
-            revokedByUserId: revoked.revokedByUserId
-          }),
-        applyLocalState: () => {
-          setPortalLinks(prev => prev.map(l => l.id === linkId ? revoked : l));
+          persistenceManager.revokePortalLinkAsync(linkId, currentUser.id),
+        applyLocalState: (result) => {
+          if (result.status === 'not_found') {
+            setPortalLinks(prev => prev.filter(link => link.id !== linkId));
+            return;
+          }
+          setPortalLinks(prev => prev.map(link => link.id === linkId ? result.link : link));
         },
+        isSuccessfulResult: (result) => result.status === 'revoked',
+        shouldAuditResult: (result) => result.status === 'revoked',
         auditLog: {
           userId: currentUser.id,
           userName: currentUser.name,
@@ -1498,8 +1495,13 @@ export default function App() {
         onToast: showToast,
         successToast: 'Link de acesso revogado com sucesso.',
         successToastType: 'info',
-        failureContext: 'Não foi possível revogar o link do portal no Cloud Firestore.'
+        failureContext: 'Não foi possível revogar o link do portal no armazenamento ativo.'
       });
+      if (outcome.result?.status === 'already_revoked') {
+        showToast('Este link já estava revogado. A lista foi sincronizada.', 'info');
+      } else if (outcome.result?.status === 'not_found') {
+        showToast('O link não foi encontrado no armazenamento. A lista foi sincronizada.', 'info');
+      }
       return outcome.ok;
     } catch (err: any) {
       showToast(err.message, 'error');
