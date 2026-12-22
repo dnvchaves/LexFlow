@@ -116,13 +116,21 @@ async function run() {
   assert.equal((await manager.getEntityAsync<any[]>('logs', [])).length, 0);
   assert.equal(toastMessages.length, 0);
 
+  const failedFirestore = new FirestoreAdapter(fakeDb as any, {
+    doc: (_db: unknown, _collection: string, id: string) => ({ id }),
+    runTransaction: async () => { throw new Error('network failure'); }
+  } as any);
+  const beforeFailure = firestoreStored;
+  await assert.rejects(failedFirestore.revokePortalLinkAsync(link.id, 'remote-user-d'), /network failure/);
+  assert.equal(firestoreStored, beforeFailure);
+
   const unsupportedFirestore = new FirestoreAdapter({} as any, {} as any);
   await assert.rejects(
     unsupportedFirestore.revokePortalLinkAsync('link-1', 'user-1'),
     /não oferece suporte a transações/
   );
 
-  console.log('Portal link revocation suite: 23 assertions passed.');
+  console.log('Portal link revocation suite: 25 assertions passed.');
 }
 
 run().catch((error) => {
