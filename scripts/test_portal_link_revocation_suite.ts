@@ -48,13 +48,55 @@ async function run() {
   assert.equal(missing.status, 'not_found');
   assert.equal(await manager.getDocAsync('portal_links', 'does-not-exist'), null);
 
+  let firestoreStored: ClientPortalLink | null = { ...link };
+  let transactionQueue: Promise<void> = Promise.resolve();
+  const fakeDb = {};
+  const fakeDriver = {
+    doc: (_db: unknown, _collection: string, id: string) => ({ id }),
+    runTransaction: async (_db: unknown, callback: (tx: any) => Promise<any>) => {
+      let release!: () => void;
+      const previous = transactionQueue;
+      transactionQueue = new Promise<void>(resolve => { release = resolve; });
+      await previous;
+      try {
+        const tx = {
+          get: async (ref: { id: string }) => ({
+            id: ref.id,
+            exists: () => firestoreStored !== null,
+            data: () => firestoreStored ? { ...firestoreStored } : undefined
+          }),
+          update: (_ref: { id: string }, patch: Partial<ClientPortalLink>) => {
+            if (firestoreStored) firestoreStored = { ...firestoreStored, ...patch };
+          }
+        };
+        return await callback(tx);
+      } finally {
+        release();
+      }
+    }
+  };
+  const firestoreA = new FirestoreAdapter(fakeDb as any, fakeDriver as any);
+  const firestoreB = new FirestoreAdapter(fakeDb as any, fakeDriver as any);
+  const [remoteA, remoteB] = await Promise.all([
+    firestoreA.revokePortalLinkAsync(link.id, 'remote-user-a'),
+    firestoreB.revokePortalLinkAsync(link.id, 'remote-user-b')
+  ]);
+  assert.deepEqual(new Set([remoteA.status, remoteB.status]), new Set(['revoked', 'already_revoked']));
+  const remoteRevoked = remoteA.status === 'revoked' ? remoteA.link : remoteB.status === 'revoked' ? remoteB.link : null;
+  assert.ok(remoteRevoked);
+  assert.equal(remoteRevoked.isActive, false);
+  assert.equal(remoteRevoked.token, link.token);
+  assert.equal(remoteRevoked.accessCount, link.accessCount);
+  firestoreStored = null;
+  assert.equal((await firestoreA.revokePortalLinkAsync(link.id, 'remote-user-c')).status, 'not_found');
+
   const unsupportedFirestore = new FirestoreAdapter({} as any, {} as any);
   await assert.rejects(
     unsupportedFirestore.revokePortalLinkAsync('link-1', 'user-1'),
     /não oferece suporte a transações/
   );
 
-  console.log('Portal link revocation suite: 12 assertions passed.');
+  console.log('Portal link revocation suite: 20 assertions passed.');
 }
 
 run().catch((error) => {
