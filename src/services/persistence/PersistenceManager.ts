@@ -1,4 +1,4 @@
-import { IPersistenceAdapter, PersistenceMode, StorageMetadata, BatchWriteOperation } from './types';
+import { IPersistenceAdapter, PersistenceMode, StorageMetadata, BatchWriteOperation, PortalLinkRevocationResult } from './types';
 import { LocalStorageAdapter } from './LocalStorageAdapter';
 import { FirestoreAdapter } from './FirestoreAdapter';
 import { Firestore } from 'firebase/firestore';
@@ -139,6 +139,19 @@ export class PersistenceManager {
       return this.activeAdapter.updateDocAsync<T>(collection, docId, data, options);
     }
     return this.setDocAsync<Partial<T>>(collection, docId, data);
+  }
+
+  /**
+   * Revoga link do portal sem fallback para update/set não atômico.
+   */
+  async revokePortalLinkAsync(linkId: string, userId: string): Promise<PortalLinkRevocationResult> {
+    const adapter = this.activeAdapter as IPersistenceAdapter & {
+      revokePortalLinkAsync?: (id: string, actorId: string) => Promise<PortalLinkRevocationResult>;
+    };
+    if (!adapter.revokePortalLinkAsync) {
+      throw new Error('O adaptador de persistência ativo não oferece revogação estrita de links do portal; operação bloqueada.');
+    }
+    return adapter.revokePortalLinkAsync(linkId, userId);
   }
 
   /**
